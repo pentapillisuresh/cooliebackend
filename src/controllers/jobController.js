@@ -134,8 +134,6 @@ exports.acceptJob = async (req, res, next) => {
     res.status(200).json({
       success: true,
       data: job,
-      // In development, return OTP for testing
-      ...(process.env.NODE_ENV === 'development' && { otp }),
     });
   } catch (error) {
     next(error);

@@ -152,7 +152,7 @@ const initSocket = (server) => {
         if (!job) return;
     
         // Only track while the worker is travelling
-        if (job.status !== "on_the_way") return;
+        if (job.status !== "on-the-way") return;
     
         await job.update({
           workerLatitude: latitude,
@@ -302,19 +302,19 @@ const initSocket = (server) => {
             break;
     
           // STEP 4: Worker Starts Journey
-          case 'on_the_way':
+          case 'on-the-way':
             if (job.status !== 'accepted') {
               await t.rollback();
               return socket.emit('error', { message: 'Job must be accepted before starting journey' });
             }
-            newJobStatus = 'on_the_way';
-            newBookingStatus = 'on_the_way';
+            newJobStatus = 'on-the-way';
+            newBookingStatus = 'on-the-way';
             message = 'Worker is on the way.';
             break;
     
           // STEP 5: Worker Arrives
           case 'arrived':
-            if (job.status !== 'on_the_way') {
+            if (job.status !== 'on-the-way') {
               await t.rollback();
               return socket.emit('error', { message: 'Worker must be on the way to mark arrived' });
             }
@@ -324,7 +324,7 @@ const initSocket = (server) => {
             break;
     
           // STEP 6: Work Start (OTP Verification)
-          case 'started': // Frontend sends 'started', DB uses 'in_progress'
+          case 'started': // Frontend sends 'started', DB uses 'in-progress'
             if (job.status !== 'arrived') {
               await t.rollback();
               return socket.emit('error', { message: 'Worker must arrive before starting work' });
@@ -337,15 +337,15 @@ const initSocket = (server) => {
               await t.rollback();
               return socket.emit('error', { message: 'Invalid work-start OTP' });
             }
-            newJobStatus = 'in_progress';
-            newBookingStatus = 'in_progress';
+            newJobStatus = 'in-progress';
+            newBookingStatus = 'in-progress';
             jobUpdates = { startedAt: new Date(), confirmationOtp: null }; // Clear used OTP
             message = 'Work has started.';
             break;
     
           // STEP 7: Work Completion (OTP Verification)
           case 'completed':
-            if (job.status !== 'in_progress') {
+            if (job.status !== 'in-progress') {
               await t.rollback();
               return socket.emit('error', { message: 'Work must be in progress to complete' });
             }

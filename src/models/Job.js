@@ -26,15 +26,16 @@ const Job = sequelize.define('Job', {
   },
   // Status specific to worker's progress
   status: {
-    type: DataTypes.ENUM(
+    type: DataTypes.ENUM( 
       'pending', 
-      'assigned',     // worker has accepted
-      'accepted',     // worker accepted the slot ) 
-      'on-the-way',
-      'arrived',      // worker reached location (for transport: train arrived)
-      'in-progress',  // started work
-      'completed',    // work finished
-      'cancelled'
+      'assigned',        // just created
+      'accepted',
+      'on-the-way',      // worker assigned
+      'arrived',
+      'in-progress',    // worker started
+      'completed',      // work done
+      'cancelled',
+      'postponed'
     ),
     defaultValue: 'pending',
   },

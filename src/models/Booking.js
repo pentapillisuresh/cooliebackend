@@ -102,7 +102,7 @@ const Booking = sequelize.define('Booking', {
     defaultValue: 0.00, 
   },
   status: {
-    type: DataTypes.ENUM(
+    type: DataTypes.ENUM( 
       'pending', 
       'payment-paid',
       'assigned',        // just created

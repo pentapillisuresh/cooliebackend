@@ -118,42 +118,69 @@ const initSocket = (server) => {
     });
 
     // ─── Worker location update ────────────────────────────
-    socket.on('update-worker-location', async (data) => {
-      const { bookingId, latitude, longitude } = data || {};
+
+    socket.on("worker-location-update", async (data) => {
       try {
+        const { bookingId, latitude, longitude, speed, heading } = data || {};
+    
         if (
           !bookingId ||
-          typeof latitude !== 'number' ||
-          typeof longitude !== 'number' ||
-          latitude < -90 || latitude > 90 ||
-          longitude < -180 || longitude > 180
+          !Number.isFinite(latitude) ||
+          !Number.isFinite(longitude) ||
+          latitude < -90 ||
+          latitude > 90 ||
+          longitude < -180 ||
+          longitude > 180
         ) {
           return;
         }
-
-        const worker = await Worker.findOne({ where: { userId: socket.userId } });
+    
+        // Verify that sender is the assigned worker
+        const worker = await Worker.findOne({
+          where: { userId: socket.userId },
+        });
+    
         if (!worker) return;
-
-        const job = await Job.findOne({ where: { bookingId, workerId: worker.id } });
+    
+        const job = await Job.findOne({
+          where: {
+            bookingId,
+            workerId: worker.id,
+          },
+        });
+    
         if (!job) return;
-
+    
+        // Only track while the worker is travelling
+        if (job.status !== "on_the_way") return;
+    
         await job.update({
           workerLatitude: latitude,
           workerLongitude: longitude,
         });
-
-        io.to(`booking-${bookingId}`).emit('worker-location', {
-          bookingId,
+    
+        // Broadcast to customer and worker in booking room
+        io.to(`booking-${bookingId}`).emit("worker-location", {
+          bookingId: Number(bookingId),
           workerId: worker.id,
           latitude,
           longitude,
+          speed,
+          heading,
           timestamp: new Date(),
         });
+    
+        console.log("Worker location broadcast:", {
+          bookingId,
+          latitude,
+          longitude,
+        });
+    
       } catch (error) {
-        console.error('Worker location update error:', error);
+        console.error("Worker location update error:", error);
       }
     });
-
+    
     // ─── User location update ──────────────────────────────
     socket.on('update-user-location', async (data) => {
       const { bookingId, latitude, longitude } = data || {};
@@ -220,83 +247,148 @@ const initSocket = (server) => {
 
     // ─── Job status change ─────────────────────────────────
     socket.on('job-status-change', async (data) => {
+      const t = await sequelize.transaction();
       try {
         const { bookingId, status, otp } = data || {};
-        if (!bookingId || !status) return;
-
+        if (!bookingId || !status) {
+          await t.rollback();
+          return;
+        }
+    
+        // ─── 1. Fetch booking + job (inside tx for atomicity) ───
         const booking = await Booking.findByPk(bookingId, {
           include: [{ model: Job }],
+          transaction: t,
         });
-        if (!booking) return;
-
-        const worker = await Worker.findOne({ where: { userId: socket.userId } });
-        const isWorker = worker && booking.Job?.workerId === worker.id;
-        if (!isWorker && socket.userRole !== 'admin') return;
-
-        const job = booking.Job;
-        if (!job) return;
-
-        if (status === 'accepted') {
-          await job.update({ status: JOB_STATUS.ARRIVED, startedAt: new Date() });
-          io.to(`booking-${bookingId}`).emit('job-status-update', {
-            bookingId,
-            status: 'accepted',
-            message: 'Worker has accepted the job.',
-          });
-        } else if (status === 'rejected') {
-          await job.update({ status: JOB_STATUS.CANCELLED });
-          io.to(`booking-${bookingId}`).emit('job-status-update', {
-            bookingId,
-            status: 'cancelled',
-            message: 'Worker cancelled the job.',
-          });
-        } else if (status === 'started') {
-          if (!otp) {
-            return socket.emit('error', { message: 'OTP required' });
-          }
-          if (job.confirmationOtp !== otp) {
-            return socket.emit('error', { message: 'Invalid OTP' });
-          }
-          await job.update({
-            status: JOB_STATUS.IN_PROGRESS,
-            confirmationOtp: null,
-          });
-          io.to(`booking-${bookingId}`).emit('job-status-update', {
-            bookingId,
-            status: 'in-progress',
-            message: 'Work has started.',
-          });
-        } else if (status === 'completed') {
-          if (!otp) {
-            return socket.emit('error', { message: 'Completion OTP required' });
-          }
-          if (job.completionOtp !== otp) {
-            return socket.emit('error', { message: 'Invalid completion OTP' });
-          }
-          await job.update({
-            status: JOB_STATUS.COMPLETED,
-            completedAt: new Date(),
-          });
-          await booking.update({ status: BOOKING_STATUS.PAYMENT_PENDING });
-          io.to(`booking-${bookingId}`).emit('job-status-update', {
-            bookingId,
-            status: 'completed',
-            message: 'Job completed. Payment pending.',
-          });
-        } else {
-          await job.update({ status });
-          io.to(`booking-${bookingId}`).emit('job-status-update', {
-            bookingId,
-            status,
-            message: `Job status updated to ${status}`,
-          });
+        if (!booking) {
+          await t.rollback();
+          return;
         }
+    
+        // ─── 2. Authorization ───
+        const worker = await Worker.findOne({
+          where: { userId: socket.userId },
+          transaction: t,
+        });
+        const isWorker = worker && booking.Job?.workerId === worker.id;
+        if (!isWorker && socket.userRole !== 'admin') {
+          await t.rollback();
+          return;
+        }
+    
+        const job = booking.Job;
+        if (!job) {
+          await t.rollback();
+          return;
+        }
+    
+        // ─── 3. Lifecycle State Machine ───
+        let newJobStatus = job.status;
+        let newBookingStatus = booking.status;
+        let message = '';
+        let jobUpdates = {};
+    
+        switch (status) {
+          // STEP 3: Worker Accepts the Job
+          case 'accepted':
+            // Prevent accepting if not in the 'assigned' state
+            if (job.status !== 'assigned') {
+              await t.rollback();
+              return socket.emit('error', { message: 'Job must be in assigned state to accept' });
+            }
+            newJobStatus = 'accepted';
+            newBookingStatus = 'accepted';
+            message = 'Worker has accepted the job.';
+            break;
+    
+          // STEP 4: Worker Starts Journey
+          case 'on_the_way':
+            if (job.status !== 'accepted') {
+              await t.rollback();
+              return socket.emit('error', { message: 'Job must be accepted before starting journey' });
+            }
+            newJobStatus = 'on_the_way';
+            newBookingStatus = 'on_the_way';
+            message = 'Worker is on the way.';
+            break;
+    
+          // STEP 5: Worker Arrives
+          case 'arrived':
+            if (job.status !== 'on_the_way') {
+              await t.rollback();
+              return socket.emit('error', { message: 'Worker must be on the way to mark arrived' });
+            }
+            newJobStatus = 'arrived';
+            newBookingStatus = 'arrived';
+            message = 'Worker has arrived at the location.';
+            break;
+    
+          // STEP 6: Work Start (OTP Verification)
+          case 'started': // Frontend sends 'started', DB uses 'in_progress'
+            if (job.status !== 'arrived') {
+              await t.rollback();
+              return socket.emit('error', { message: 'Worker must arrive before starting work' });
+            }
+            if (!otp) {
+              await t.rollback();
+              return socket.emit('error', { message: 'Work-start OTP required' });
+            }
+            if (job.confirmationOtp !== otp) {
+              await t.rollback();
+              return socket.emit('error', { message: 'Invalid work-start OTP' });
+            }
+            newJobStatus = 'in_progress';
+            newBookingStatus = 'in_progress';
+            jobUpdates = { startedAt: new Date(), confirmationOtp: null }; // Clear used OTP
+            message = 'Work has started.';
+            break;
+    
+          // STEP 7: Work Completion (OTP Verification)
+          case 'completed':
+            if (job.status !== 'in_progress') {
+              await t.rollback();
+              return socket.emit('error', { message: 'Work must be in progress to complete' });
+            }
+            if (!otp) {
+              await t.rollback();
+              return socket.emit('error', { message: 'Work-completion OTP required' });
+            }
+            if (job.completionOtp !== otp) {
+              await t.rollback();
+              return socket.emit('error', { message: 'Invalid work-completion OTP' });
+            }
+            newJobStatus = 'completed';
+            newBookingStatus = 'completed';
+            jobUpdates = { completedAt: new Date(), completionOtp: null }; // Clear used OTP
+            message = 'Job completed successfully.';
+            break;
+    
+          default:
+            await t.rollback();
+            return socket.emit('error', { message: `Unhandled status transition: ${status}` });
+        }
+    
+        // ─── 4. Apply Updates atomically ───
+        await job.update({ status: newJobStatus, ...jobUpdates }, { transaction: t });
+        await booking.update({ status: newBookingStatus }, { transaction: t });
+    
+        // ─── 5. Commit Transaction ───
+        await t.commit();
+    
+        // ─── 6. Emit to everyone in the booking room ───
+        io.to(`booking-${bookingId}`).emit('job-status-update', {
+          bookingId,
+          jobStatus: newJobStatus,
+          bookingStatus: newBookingStatus,
+          message,
+        });
+    
       } catch (error) {
+        await t.rollback();
         console.error('Job status change error:', error);
         socket.emit('error', { message: 'Failed to update job status' });
       }
     });
-
     // ─── Chat message ──────────────────────────────────────
     socket.on('chat-message', (data) => {
       const { bookingId, message } = data || {};

@@ -1,6 +1,6 @@
 const socketIO = require('socket.io');
 const jwt = require('jsonwebtoken');
-const { User, Worker, Booking, Job } = require('./models');
+const { User, Worker, Booking, Job,sequelize } = require('./models');
 const { JOB_STATUS, BOOKING_STATUS } = require('./utils/constants');
 
 // ─── In-memory stores ──────────────────────────────────────────

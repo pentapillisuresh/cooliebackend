@@ -1,6 +1,6 @@
 const socketIO = require('socket.io');
 const jwt = require('jsonwebtoken');
-const { User, Worker, Booking, Job,sequelize } = require('./models');
+const { User, Worker, Booking, Job, sequelize } = require('./models');
 const { JOB_STATUS, BOOKING_STATUS } = require('./utils/constants');
 
 // ─── In-memory stores ──────────────────────────────────────────
@@ -71,50 +71,43 @@ const initSocket = (server) => {
     activeUsers.set(socket.id, userId);
 
     // ─── Join booking room ─────────────────────────────────
-    socket.on('join-booking', async (data) => {
-      const { bookingId } = data || {};
+    socket.on("join-booking", async ({ bookingId } = {}) => {
       if (!bookingId) return;
 
       try {
-        const { allowed, booking } = await getBookingAccess(socket, bookingId);
+        const { allowed } = await getBookingAccess(
+          socket,
+          bookingId
+        );
 
         if (!allowed) {
-          return socket.emit('join-error', {
+          return socket.emit("join-error", {
             bookingId,
-            error: 'Access denied',
+            error: "Access denied",
           });
         }
 
-        socket.join(`booking-${bookingId}`);
+        const room = `booking-${bookingId}`;
 
-        if (!bookingRooms.has(bookingId)) {
-          bookingRooms.set(bookingId, new Set());
-        }
-        bookingRooms.get(bookingId).add(userId);
+        await socket.join(room);
 
-        socket.emit('joined-booking', { bookingId, success: true });
-        console.log(`✅ User ${userId} joined booking-${bookingId}`);
+        socket.emit("joined-booking", {
+          bookingId: Number(bookingId),
+          success: true,
+        });
+
       } catch (error) {
-        console.error('❌ Join booking error:', error);
-        socket.emit('join-error', {
+        socket.emit("join-error", {
           bookingId,
-          error: 'Server error',
-          message: error.message,
+          error: "Server error",
         });
       }
     });
-
     // ─── Leave booking room ────────────────────────────────
-    socket.on('leave-booking', ({ bookingId } = {}) => {
+    socket.on("leave-booking", ({ bookingId } = {}) => {
       if (!bookingId) return;
-      socket.leave(`booking-${bookingId}`);
 
-      const users = bookingRooms.get(bookingId); // ✅ fixed
-      if (users) {
-        users.delete(userId);
-        if (users.size === 0) bookingRooms.delete(bookingId);
-      }
-      console.log(`User ${userId} left booking-${bookingId}`);
+      socket.leave(`booking-${bookingId}`);
     });
 
     // ─── Worker location update ────────────────────────────
@@ -122,7 +115,7 @@ const initSocket = (server) => {
     socket.on("worker-location-update", async (data) => {
       try {
         const { bookingId, latitude, longitude, speed, heading } = data || {};
-    
+
         if (
           !bookingId ||
           !Number.isFinite(latitude) ||
@@ -134,53 +127,44 @@ const initSocket = (server) => {
         ) {
           return;
         }
-    
-        // Verify that sender is the assigned worker
+
         const worker = await Worker.findOne({
           where: { userId: socket.userId },
         });
-    
+
         if (!worker) return;
-    
+
         const job = await Job.findOne({
           where: {
             bookingId,
             workerId: worker.id,
           },
         });
-    
-        if (!job) return;
-    
-        // Only track while the worker is travelling
-        if (job.status !== "on-the-way") return;
-    
+
+        if (!job || job.status !== "on-the-way") return;
+
         await job.update({
           workerLatitude: latitude,
           workerLongitude: longitude,
         });
-    
-        // Broadcast to customer and worker in booking room
-        io.to(`booking-${bookingId}`).emit("worker-location", {
-          bookingId: Number(bookingId),
-          workerId: worker.id,
-          latitude,
-          longitude,
-          speed,
-          heading,
-          timestamp: new Date(),
-        });
-    
-        console.log("Worker location broadcast:", {
-          bookingId,
-          latitude,
-          longitude,
-        });
-    
+
+        io.to(`booking-${bookingId}`).emit(
+          "worker-location",
+          {
+            bookingId: Number(bookingId),
+            workerId: worker.id,
+            latitude,
+            longitude,
+            speed,
+            heading,
+            timestamp: new Date(),
+          }
+        );
+
       } catch (error) {
-        console.error("Worker location update error:", error);
+        console.error("Worker location error:", error);
       }
     });
-    
     // ─── User location update ──────────────────────────────
     socket.on('update-user-location', async (data) => {
       const { bookingId, latitude, longitude } = data || {};
@@ -194,23 +178,24 @@ const initSocket = (server) => {
         ) {
           return;
         }
-      const booking = await Booking.findByPk(bookingId);
-      if (!booking) return;
-      if (booking.userId !== socket.userId && socket.userRole !== 'admin') return;
-    
-      const job = await Job.findOne({ where: { bookingId } });
-      if (!job) return;
-    
-      await job.update({ userLatitude: latitude, userLongitude: longitude });
-      io.to(`booking-${bookingId}`).emit('user-location', { bookingId,
-        latitude,
-        longitude,
-        timestamp: new Date(),
-      });
+        const booking = await Booking.findByPk(bookingId);
+        if (!booking) return;
+        if (booking.userId !== socket.userId && socket.userRole !== 'admin') return;
 
-    } catch (error) {
-      console.error('Worker location update error:', error);
-    }
+        const job = await Job.findOne({ where: { bookingId } });
+        if (!job) return;
+
+        await job.update({ userLatitude: latitude, userLongitude: longitude });
+        io.to(`booking-${bookingId}`).emit('user-location', {
+          bookingId,
+          latitude,
+          longitude,
+          timestamp: new Date(),
+        });
+
+      } catch (error) {
+        console.error('Worker location update error:', error);
+      }
 
     });
     // ─── Train tracking ────────────────────────────────────
@@ -254,7 +239,7 @@ const initSocket = (server) => {
           await t.rollback();
           return;
         }
-    
+
         // ─── 1. Fetch booking + job (inside tx for atomicity) ───
         const booking = await Booking.findByPk(bookingId, {
           include: [{ model: Job }],
@@ -264,7 +249,7 @@ const initSocket = (server) => {
           await t.rollback();
           return;
         }
-    
+
         // ─── 2. Authorization ───
         const worker = await Worker.findOne({
           where: { userId: socket.userId },
@@ -275,19 +260,19 @@ const initSocket = (server) => {
           await t.rollback();
           return;
         }
-    
+
         const job = booking.Job;
         if (!job) {
           await t.rollback();
           return;
         }
-    
+
         // ─── 3. Lifecycle State Machine ───
         let newJobStatus = job.status;
         let newBookingStatus = booking.status;
         let message = '';
         let jobUpdates = {};
-    
+
         switch (status) {
           // STEP 3: Worker Accepts the Job
           case 'accepted':
@@ -300,7 +285,7 @@ const initSocket = (server) => {
             newBookingStatus = 'accepted';
             message = 'Worker has accepted the job.';
             break;
-    
+
           // STEP 4: Worker Starts Journey
           case 'on-the-way':
             if (job.status !== 'accepted') {
@@ -311,7 +296,7 @@ const initSocket = (server) => {
             newBookingStatus = 'on-the-way';
             message = 'Worker is on the way.';
             break;
-    
+
           // STEP 5: Worker Arrives
           case 'arrived':
             if (job.status !== 'on-the-way') {
@@ -322,7 +307,7 @@ const initSocket = (server) => {
             newBookingStatus = 'arrived';
             message = 'Worker has arrived at the location.';
             break;
-    
+
           // STEP 6: Work Start (OTP Verification)
           case 'started': // Frontend sends 'started', DB uses 'in-progress'
             if (job.status !== 'arrived') {
@@ -342,7 +327,7 @@ const initSocket = (server) => {
             jobUpdates = { startedAt: new Date(), confirmationOtp: null }; // Clear used OTP
             message = 'Work has started.';
             break;
-    
+
           // STEP 7: Work Completion (OTP Verification)
           case 'completed':
             if (job.status !== 'in-progress') {
@@ -362,27 +347,28 @@ const initSocket = (server) => {
             jobUpdates = { completedAt: new Date(), completionOtp: null }; // Clear used OTP
             message = 'Job completed successfully.';
             break;
-    
+
           default:
             await t.rollback();
             return socket.emit('error', { message: `Unhandled status transition: ${status}` });
         }
-    
+
         // ─── 4. Apply Updates atomically ───
         await job.update({ status: newJobStatus, ...jobUpdates }, { transaction: t });
         await booking.update({ status: newBookingStatus }, { transaction: t });
-    
+
         // ─── 5. Commit Transaction ───
         await t.commit();
-    
+
         // ─── 6. Emit to everyone in the booking room ───
         io.to(`booking-${bookingId}`).emit('job-status-update', {
-          bookingId,
+          bookingId: Number(bookingId),
           jobStatus: newJobStatus,
           bookingStatus: newBookingStatus,
           message,
+          timestamp: new Date(),
         });
-    
+
       } catch (error) {
         await t.rollback();
         console.error('Job status change error:', error);
@@ -390,9 +376,21 @@ const initSocket = (server) => {
       }
     });
     // ─── Chat message ──────────────────────────────────────
-    socket.on('chat-message', (data) => {
+    socket.on('chat-message', async (data) => {
       const { bookingId, message } = data || {};
       if (!bookingId || !message) return;
+
+      const { allowed } = await getBookingAccess(
+        socket,
+        bookingId
+      );
+  
+      if (!allowed) {
+        return socket.emit("join-error", {
+          bookingId,
+          error: "Access denied",
+        });
+      }
 
       io.to(`booking-${bookingId}`).emit('chat-message', {
         bookingId,
@@ -401,7 +399,7 @@ const initSocket = (server) => {
         senderType: socket.userRole,
         timestamp: new Date(),
       });
-        });
+    });
 
     // ─── Disconnect ────────────────────────────────────────
     socket.on('disconnect', () => {

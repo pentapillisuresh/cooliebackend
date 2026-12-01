@@ -62,7 +62,7 @@ exports.getJobById = async (req, res, next) => {
   try {
     const { id } = req.params;
     // const worker = await getWorkerFromUser(req.user.id);
-console.log("JOB::",id)
+    console.log("JOB::", id)
     const job = await Job.findByPk(id, {
       include: [
         {
@@ -163,7 +163,7 @@ exports.onTheWayJob = async (req, res, next) => {
     // Generate OTP for mutual confirmation
     const otp = generateOTP();
     const otpExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);    // 24 hours
-    
+
     await job.update({
       status: JOB_STATUS.ONTHEWAY,
       startedAt: new Date(),
@@ -198,13 +198,13 @@ exports.arriveAtLocation = async (req, res, next) => {
         error: 'Job not found',
       });
     }
-const booking=await Booking.findByPk(job.bookingId);
-if (!booking) {
-  return res.status(404).json({
-    error: 'booking not found',
-  });
-}
-const worker = await Worker.findByPk(job.workerId);
+    const booking = await Booking.findByPk(job.bookingId);
+    if (!booking) {
+      return res.status(404).json({
+        error: 'booking not found',
+      });
+    }
+    const worker = await Worker.findByPk(job.workerId);
 
     if (!worker) {
       return res.status(404).json({
@@ -221,7 +221,7 @@ const worker = await Worker.findByPk(job.workerId);
 
     // Can mark arrived only when assigned or already arrived
     if (
-      ![JOB_STATUS.ASSIGNED, JOB_STATUS.ARRIVED,JOB_STATUS.ONTHEWAY].includes(job.status)
+      ![JOB_STATUS.ASSIGNED, JOB_STATUS.ARRIVED, JOB_STATUS.ONTHEWAY].includes(job.status)
     ) {
       return res.status(400).json({
         error: 'Job cannot be marked as arrived',
@@ -459,49 +459,54 @@ exports.completeJob = async (req, res, next) => {
  * Upload before/after photos (using multer middleware)
  * Expects req.uploadedFiles from upload middleware
  */
+// backend/controllers/jobController.js
 exports.uploadJobPhotos = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { type } = req.query; // 'before' or 'after'
+    const { type } = req.query; // 'before' | 'after'
+
+    if (!['before', 'after'].includes(type)) {
+      return res.status(400).json({ error: "Invalid type. Use ?type=before or after" });
+    }
+
     const worker = await getWorkerFromUser(req.user.id);
+    if (!worker) {
+      return res.status(403).json({ error: "Worker profile not found" });
+    }
 
     const job = await Job.findByPk(id);
-    if (!job) {
-      return res.status(404).json({ error: 'Job not found' });
-    }
-
+    if (!job) return res.status(404).json({ error: "Job not found" });
     if (job.workerId !== worker.id) {
-      return res.status(403).json({ error: 'Access denied' });
+      return res.status(403).json({ error: "Access denied" });
     }
 
-    // Get uploaded file URLs from middleware
     const files = req.uploadedFiles || [];
     if (files.length === 0) {
-      return res.status(400).json({ error: 'No files uploaded' });
+      return res.status(400).json({ error: "No files uploaded" });
     }
 
-    const photoUrls = files.map(f => f.fullUrl);
+    const photoUrls = files.map((f) => f.fullUrl);
 
-    // Update appropriate field
-    if (type === 'before') {
+    // Append (do NOT overwrite) — frontend may upload one-at-a-time
+    if (type === "before") {
       job.beforePhotos = [...(job.beforePhotos || []), ...photoUrls];
-    } else if (type === 'after') {
-      job.afterPhotos = [...(job.afterPhotos || []), ...photoUrls];
     } else {
-      return res.status(400).json({ error: 'Invalid type. Use ?type=before or after' });
+      job.afterPhotos = [...(job.afterPhotos || []), ...photoUrls];
     }
 
     await job.save();
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      data: job,
+      data: {
+        photos: type === "before" ? job.beforePhotos : job.afterPhotos,
+        type,
+      },
     });
   } catch (error) {
     next(error);
   }
 };
-
 /**
  * Worker updates their location (for live tracking)
  */

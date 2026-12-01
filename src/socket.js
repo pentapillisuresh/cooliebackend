@@ -403,37 +403,6 @@ const initSocket = (server) => {
       });
         });
 
-    // ─── Worker on-the-way location ────────────────────────
-    socket.on('worker-location-update', async (data) => {
-      const { bookingId, latitude, longitude, speed, heading } = data || {};
-      if (!bookingId) return;
-
-      try {
-        const worker = await Worker.findOne({ where: { userId: socket.userId } });
-        if (!worker) return;
-
-        const job = await Job.findOne({ where: { bookingId, workerId: worker.id } });
-        if (!job) return;
-
-        await job.update({
-          workerLatitude: latitude,
-          workerLongitude: longitude,
-        });
-
-        io.to(`booking-${bookingId}`).emit('worker-location', {
-          bookingId,
-          workerId: worker.id,
-          latitude,
-          longitude,
-          speed,
-          heading,
-          timestamp: new Date(),
-        });
-      } catch (error) {
-        console.error('worker-location-update error:', error);
-      }
-    });
-
     // ─── Disconnect ────────────────────────────────────────
     socket.on('disconnect', () => {
       console.log(`🔴 User ${userId} disconnected (${socket.id})`);

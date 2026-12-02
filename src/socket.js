@@ -235,6 +235,9 @@ const initSocket = (server) => {
       const t = await sequelize.transaction();
       try {
         const { bookingId, status, otp } = data || {};
+        console.log("bookingId::",bookingId);
+        console.log("status::",status);
+        console.log("userId::",socket.userId);
         if (!bookingId || !status) {
           await t.rollback();
           return;
@@ -256,12 +259,17 @@ const initSocket = (server) => {
           transaction: t,
         });
         const isWorker = worker && booking.Job?.workerId === worker.id;
+        console.log("isWorker::",isWorker)
+
         if (!isWorker && socket.userRole !== 'admin') {
+          console.log("rollback::",isWorker)
           await t.rollback();
           return;
         }
 
         const job = booking.Job;
+        console.log("job::",job)
+
         if (!job) {
           await t.rollback();
           return;
@@ -272,8 +280,10 @@ const initSocket = (server) => {
         let newBookingStatus = booking.status;
         let message = '';
         let jobUpdates = {};
-
+console.log("newJobStatus::",newJobStatus);
+console.log("newBookingStatus::",newBookingStatus);
         switch (status) {
+          
           // STEP 3: Worker Accepts the Job
           case 'accepted':
             // Prevent accepting if not in the 'assigned' state

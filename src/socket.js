@@ -2,6 +2,7 @@ const socketIO = require('socket.io');
 const jwt = require('jsonwebtoken');
 const { User, Worker, Booking, Job, sequelize } = require('./models');
 const { JOB_STATUS, BOOKING_STATUS } = require('./utils/constants');
+const { generateOTP } = require('./utils/helpers');
 
 // ─── In-memory stores ──────────────────────────────────────────
 const activeUsers = new Map();       // socket.id -> userId
@@ -304,6 +305,16 @@ console.log("newBookingStatus::",newBookingStatus);
             }
             newJobStatus = 'on-the-way';
             newBookingStatus = 'on-the-way';
+            const confirmOTP = generateOTP();
+            const otpExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);    // 24 hours
+        
+            jobUpdates = { 
+              status: JOB_STATUS.ONTHEWAY,
+              startedAt: new Date(),
+              confirmationOtp: confirmOTP,
+              otpExpiry,
+             }; 
+             // Clear used OTP
             message = 'Worker is on the way.';
             break;
 
@@ -315,6 +326,9 @@ console.log("newBookingStatus::",newBookingStatus);
             }
             newJobStatus = 'arrived';
             newBookingStatus = 'arrived';
+            jobUpdates = { 
+              confirmationOtp: null,
+             }; 
             message = 'Worker has arrived at the location.';
             break;
 
@@ -332,9 +346,12 @@ console.log("newBookingStatus::",newBookingStatus);
               await t.rollback();
               return socket.emit('error', { message: 'Invalid work-start OTP' });
             }
+            const completionOtp = Math.floor(
+              100000 + Math.random() * 900000
+            ).toString();
             newJobStatus = 'in-progress';
             newBookingStatus = 'in-progress';
-            jobUpdates = { startedAt: new Date(), confirmationOtp: null }; // Clear used OTP
+            jobUpdates = {completionOtp }; // Clear used OTP
             message = 'Work has started.';
             break;
 
@@ -385,6 +402,7 @@ console.log("newBookingStatus::",newBookingStatus);
         socket.emit('error', { message: 'Failed to update job status' });
       }
     });
+    
     // ─── Chat message ──────────────────────────────────────
     socket.on('chat-message', async (data) => {
       const { bookingId, message } = data || {};

@@ -326,9 +326,6 @@ console.log("newBookingStatus::",newBookingStatus);
             }
             newJobStatus = 'arrived';
             newBookingStatus = 'arrived';
-            jobUpdates = { 
-              confirmationOtp: null,
-             }; 
             message = 'Worker has arrived at the location.';
             break;
 
@@ -351,7 +348,7 @@ console.log("newBookingStatus::",newBookingStatus);
             ).toString();
             newJobStatus = 'in-progress';
             newBookingStatus = 'in-progress';
-            jobUpdates = {completionOtp }; // Clear used OTP
+            jobUpdates = {completionOtp,confirmationOtp: null, }; // Clear used OTP
             message = 'Work has started.';
             break;
 

@@ -142,7 +142,7 @@ exports.sendOTP = async (req, res, next) => {
 
     // Find or create user
     let user = await User.findOne({
-      where: { mobile }
+      where: { mobile,role }
     });
 
     if (!user) {

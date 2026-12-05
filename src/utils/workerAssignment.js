@@ -1,5 +1,5 @@
-const { Worker, Job, Booking, Service, Category,User } = require('../models');
-const { Op } = require('sequelize');
+const { Worker, Job, Booking, Service, Category, User } = require('../models');
+const { Op, where } = require('sequelize');
 const { JOB_STATUS, BOOKING_STATUS } = require('../utils/constants');
 const { createNotification } = require('../controllers/notificationController');
 
@@ -7,8 +7,8 @@ const { createNotification } = require('../controllers/notificationController');
  * Convert time string "HH:MM" to minutes since midnight
  */
 const timeToMinutes = (timeStr) => {
-  const [h, m] = timeStr.split(':').map(Number);
-  return h * 60 + m;
+  const [hours, minutes] = timeStr.split(':').map(Number);
+  return hours * 60 + minutes;
 };
 
 /**
@@ -26,34 +26,43 @@ const windowsOverlap = (start1, end1, start2, end2) => {
  * @param {number} durationMinutes - Service duration in minutes
  * @returns {boolean} - true if available
  */
-const isWorkerAvailable = (worker, scheduledDate, scheduledTime, durationMinutes) => {
-  // No schedule → always available
-  if (!Array.isArray(worker.schedule) || worker.schedule.length === 0) {
-    return true;
-  }
 
-  const startTime = scheduledTime.slice(0, 5); // HH:MM
-  const totalBuffer = durationMinutes + 20; // service duration + 20 min buffer
-  const startMinutes = timeToMinutes(startTime);
-  const endMinutes = startMinutes + totalBuffer;
+/**
+ * Check if a worker is free during the requested slot.
+ * Considers overlap: existing job's end time vs new job's start time.
+ */
+const isWorkerAvailable = async (workerId, scheduledDate, scheduledTime, durationMins) => {
+  const newStartMins = timeToMinutes(scheduledTime);
+  const newEndMins = newStartMins + durationMins + 20;
 
-  // Check if any schedule entry overlaps with the booking window
-  const hasConflict = worker.schedule.some(entry => {
-    // Skip if no date or date doesn't match
-    if (!entry?.date || entry.date !== scheduledDate) {
-      return false;
-    }
-
-    const entryStart = timeToMinutes((entry.startTime || '00:00').slice(0, 5));
-    const entryEnd = timeToMinutes((entry.endTime || '23:59').slice(0, 5));
-
-    // Overlap if booking window and schedule entry intersect
-    return windowsOverlap(startMinutes, endMinutes, entryStart, entryEnd);
+  // Find all jobs for this worker on this date that are NOT cancelled/completed
+  const conflictingJobs = await Job.findAll({
+    where: {
+      workerId,
+      status: { [Op.notIn]: ['cancelled', 'completed', 'postponed'] },
+    },
+    include: [{
+      model: Booking,
+      required: true,
+      where: { scheduledDate },
+    }],
   });
 
-  return !hasConflict;
-};
+  for (const job of conflictingJobs) {
+    if (!job.Booking) continue;
 
+    const existingStart = timeToMinutes(job.Booking.scheduledTime);
+    const existingDuration = job.Booking.estimatedDurationMinutes || 60; // fallback
+    const existingEnd = existingStart + existingDuration + 20;
+
+    // Overlap check: newStart < existingEnd AND newEnd > existingStart
+    const overlaps = newStartMins < existingEnd && newEndMins > existingStart;
+
+    if (overlaps) return false;
+  }
+
+  return true;
+};
 /**
  * Find an available worker for a booking
  * @param {number} serviceId - Service ID
@@ -62,118 +71,104 @@ const isWorkerAvailable = (worker, scheduledDate, scheduledTime, durationMinutes
  * @param {object} location - { latitude, longitude } (optional)
  * @returns {Promise<Worker|null>}
  */
-const findAvailableWorker = async (
-  serviceId,
-  scheduledDate,
-  scheduledTime,
-  location = null
-) => {
-  console.log("findAvailableWorker::", serviceId);
 
-  // 1. Get service
+const findAvailableWorker = async (serviceId, scheduledDate, scheduledTime, location = null) => {
+  // 1. Fetch service with category
   const service = await Service.findByPk(serviceId, {
     include: [{ model: Category }],
   });
-
   if (!service) return null;
 
-  const serviceName = service.name.trim();
-  const duration = service.duration || 0;
+  const serviceName = service.name.trim().toLowerCase();
+  const duration = service.duration || 60;
 
-  // 2. Get active + verified workers
+  // 2. Fetch verified, active workers
   const workers = await Worker.findAll({
-    where: {
-      status: "active",
-      isVerified: true,
-    },
+    where: { status: 'active', isVerified: true },
   });
+  if (!workers.length) return null;
 
-  if (!workers || workers.length === 0) {
-    return null;
-  }
-
-  // 3. Filter workers who provide this service
+  // 3. Filter by profession (Point 1)
   const matchingWorkers = workers.filter((worker) => {
     if (!worker.profession) return false;
-
     const professions = worker.profession
-      .split(",")
-      .map((item) => item.trim().toLowerCase());
-
-    return professions.includes(serviceName.toLowerCase());
+      .split(',')
+      .map((s) => s.trim().toLowerCase());
+    return professions.includes(serviceName);
   });
+  if (!matchingWorkers.length) return null;
 
-  if (matchingWorkers.length === 0) {
-    return null;
-  }
-
-  // 4. Filter by availability
-  const availableWorkers = matchingWorkers.filter((worker) =>
-    isWorkerAvailable(
-      worker,
-      scheduledDate,
-      scheduledTime,
-      duration
-    )
-  );
-
-  if (availableWorkers.length === 0) {
-    return null;
-  }
-
-  // 5. Calculate distance
+  // 4. Filter by distance (Point 3) — within 5km
+  const RADIUS_KM = 5;
   const getDistance = (lat1, lon1, lat2, lon2) => {
-    if (
-      lat1 == null ||
-      lon1 == null ||
-      lat2 == null ||
-      lon2 == null
-    ) {
-      return Infinity;
-    }
-
+    if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) return Infinity;
     const R = 6371;
-
     const dLat = ((lat2 - lat1) * Math.PI) / 180;
     const dLon = ((lon2 - lon1) * Math.PI) / 180;
-
     const a =
       Math.sin(dLat / 2) ** 2 +
       Math.cos((lat1 * Math.PI) / 180) *
-        Math.cos((lat2 * Math.PI) / 180) *
-        Math.sin(dLon / 2) ** 2;
-
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-    return R * c;
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   };
 
-  // 6. Sort by nearest worker
-  if (
-    location?.latitude != null &&
-    location?.longitude != null
-  ) {
-    availableWorkers.sort((a, b) => {
-      const distanceA = getDistance(
+  let candidates = matchingWorkers;
+
+  if (location?.latitude != null && location?.longitude != null) {
+    candidates = candidates.filter((worker) => {
+      const dist = getDistance(
         location.latitude,
         location.longitude,
-        a.latitude,
-        a.longitude
+        worker.latitude,
+        worker.longitude
       );
-
-      const distanceB = getDistance(
-        location.latitude,
-        location.longitude,
-        b.latitude,
-        b.longitude
-      );
-
-      return distanceA - distanceB;
+      return dist <= RADIUS_KM;
     });
   }
+  if (!candidates.length) return null;
 
-  // 7. Return closest available worker
-  return availableWorkers[0];
+  // 5. Filter by availability (Point 2) — this must be awaited
+  const availableWorkers = [];
+  for (const worker of candidates) {
+    const free = await isWorkerAvailable(worker.id, scheduledDate, scheduledTime, duration);
+    if (free) availableWorkers.push(worker);
+  }
+  if (!availableWorkers.length) return null;
+
+  // 6. Score each worker by workload + rating (Point 4)
+  // Rule: Lowest jobs assigned, then highest rating
+  const tenDaysAgo = new Date();
+  tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
+
+  const scored = await Promise.all(
+    availableWorkers.map(async (worker) => {
+      // Count active/assigned jobs (excluding cancelled/completed)
+      const activeJobs = await Job.count({
+        where: {
+          workerId: worker.id,
+          createdAt: { [Op.gte]: tenDaysAgo },
+          status: { [Op.notIn]: ['cancelled', 'completed', 'postponed'] },
+        },
+      });
+
+
+      return {
+        worker,
+        activeJobs,
+        rating: Number(worker.rating) || 0,
+      };
+    })
+  );
+
+  // Sort: fewest active jobs first, then highest rating
+  scored.sort((a, b) => {
+    if (a.activeJobs !== b.activeJobs) return a.activeJobs - b.activeJobs;
+    return b.rating - a.rating;
+  });
+
+  // 7. Return the best candidate
+  return scored[0]?.worker || null;
 };
 
 /**
@@ -194,7 +189,7 @@ const assignWorkerToBooking = async (booking, service, location = null) => {
     booking.scheduledTime,
     location || { latitude: booking.latitude, longitude: booking.longitude }
   );
-  console.log("worker::",worker)
+  console.log("worker::", worker)
   if (!worker) return null;
 
   // Create job
@@ -202,8 +197,8 @@ const assignWorkerToBooking = async (booking, service, location = null) => {
     bookingId: booking.id,
     workerId: worker.id,
     status: JOB_STATUS.ASSIGNED,
-    userLatitude:booking.latitude,
-    userLongitude:booking.longitude,
+    userLatitude: booking.latitude,
+    userLongitude: booking.longitude,
     assignedAt: new Date(),
   });
   await booking.update({ status: job.status });
@@ -211,14 +206,14 @@ const assignWorkerToBooking = async (booking, service, location = null) => {
   // ─── Emit socket events ────────────────────────────────────────
   const io = global.io; // from server.js
   if (io) {
-  // Notify worker
-  await io.helpers.notifyWorkerOfJob(worker.id, booking.id, job);
-  // Notify user
-  io.helpers.notifyUserOfJobUpdate(
-    booking.userId,
-    booking.id,
-    'accepted',
-  );
+    // Notify worker
+    await io.helpers.notifyWorkerOfJob(worker.id, booking.id, job);
+    // Notify user
+    io.helpers.notifyUserOfJobUpdate(
+      booking.userId,
+      booking.id,
+      'accepted',
+    );
   }
 
 

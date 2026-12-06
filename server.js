@@ -521,6 +521,7 @@ const seedDatabase = async () => {
       // ═══════════════════════════════════════════════════════════
       // HOME RENOVATIONS & WALL MAKEOVERS
       // ═══════════════════════════════════════════════════════════
+
       'interior-painting': createDefaultMetadata(
         [
           {
@@ -533,13 +534,42 @@ const seedDatabase = async () => {
               { value: 'Paint + labour', price: 25 },
             ],
           },
-          { key: 'area', label: 'Area (sq ft)', type: 'number', required: true },
-          { key: 'coats', label: 'Coats', type: 'select', options: ['1 Coat', '2 Coats', '3 Coats'] },
-          { key: 'paintType', label: 'Paint Type', type: 'select', options: ['Emulsion', 'Distemper', 'Enamel', 'Texture'] },
+          {
+            key: 'area',
+            label: 'Area (sq ft)',
+            type: 'number',
+            required: true,
+          },
+          {
+            key: 'coats',
+            label: 'Coats',
+            type: 'select',
+            options: [
+              { value: '1 Coat', price: 0 },
+              { value: '2 Coats', price: 5 },
+              { value: '3 Coats', price: 10 },
+            ],
+          },
+          {
+            key: 'paintType',
+            label: 'Paint Type',
+            type: 'select',
+            options: [
+              { value: 'Emulsion', price: 5 },
+              { value: 'Distemper', price: 2 },
+              { value: 'Enamel', price: 8 },
+              { value: 'Texture', price: 15 },
+            ],
+          },
         ],
-        { type: 'per_sqft_from_option', optionField: 'pricingMode', areaField: 'area' },
+        {
+          type: 'per_sqft_from_option',
+          optionField: 'pricingMode',
+          areaField: 'area',
+          additionalPriceFields: ['coats', 'paintType'],
+        },
       ),
-
+      
       waterproofing: createDefaultMetadata(
         [
           { key: 'location', label: 'Location', type: 'select', required: true, options: ['Balcony', 'Terrace', 'Bathroom', 'Basement', 'Roof'] },

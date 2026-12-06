@@ -29,7 +29,7 @@ router.put('/:id/on-the-way', idParamValidator, jobController.onTheWayJob);
 router.post('/:id/confirm-otp', idParamValidator, confirmOTPValidator, jobController.confirmOTP);
 router.post('/:id/photos', idParamValidator, uploadMultiple('photos', 5), jobController.uploadJobPhotos);
 router.put('/:id/location', idParamValidator, jobController.updateLocation);
-
+router.post('/:id/reject', auth, jobController.rejectJob);
 // ─── Admin only ──────────────────────────────────────────────────────
 router.get('/', isAdmin, jobController.getAllJobs);
 router.put('/:id/reassign', isAdmin, idParamValidator, jobController.reassignJob);

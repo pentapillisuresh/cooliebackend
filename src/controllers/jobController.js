@@ -4,6 +4,7 @@ const { generateOTP, isOTPExpired, formatResponse } = require('../utils/helpers'
 const { Op } = require('sequelize');
 const { createNotification } = require('./notificationController');
 const { messaging } = require('../config/firebase');
+const { reassignJob } = require('../utils/workerAssignment');
 
 /**
  * Helper: Get worker from authenticated user
@@ -507,6 +508,7 @@ exports.uploadJobPhotos = async (req, res, next) => {
     next(error);
   }
 };
+
 /**
  * Worker updates their location (for live tracking)
  */
@@ -754,5 +756,120 @@ exports.getJobHistory = async (req, res, next) => {
     res.status(200).json({ success: true, data: history });
   } catch (error) {
     next(error);
+  }
+};
+
+/**
+ * POST /api/jobs/:id/reject
+ * Worker rejects a job. Booking can either be cancelled or reassigned.
+ */
+exports.rejectJob = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { reason, reassign = true } = req.body;
+
+    const worker = await Worker.findOne({ where: { userId: req.user.id } });
+    if (!worker) {
+      return res.status(403).json({ error: 'Worker profile not found' });
+    }
+
+    const job = await Job.findByPk(id, { include: [{ model: Booking }] });
+    if (!job) {
+      return res.status(404).json({ error: 'Job not found' });
+    }
+
+    if (job.workerId !== worker.id) {
+      return res.status(403).json({ error: 'Not your job' });
+    }
+
+    if (job.status !== 'assigned' && job.status !== 'accepted') {
+      return res.status(400).json({
+        error: `Cannot reject a job in '${job.status}' state`,
+      });
+    }
+
+    // 1. Log the rejection for audit
+    await JobRejection.create({
+      jobId: job.id,
+      workerId: worker.id,
+      reason: reason || null,
+      rejectedAt: new Date(),
+    });
+
+    // 2. Mark the job as cancelled (this iteration)
+    await job.update({
+      status: 'cancelled',
+      notes: `Rejected by worker ${worker.id}: ${reason || 'no reason'}`,
+    });
+
+    // 3. If reassign is requested, trigger the flow
+    let reassignResult = null;
+    if (reassign) {
+      reassignResult = await reassignJob(job.id, [worker.id]);
+
+      if (reassignResult.reassigned) {
+        // 4. Notify new worker via socket
+        const io = req.app.get('io');
+        if (io) {
+          io.to(`user-${reassignResult.worker.userId}`).emit('new-job-assigned', {
+            bookingId: job.bookingId,
+            jobId: job.id,
+            jobData: { ...reassignResult.job.toJSON() },
+            message: 'A reassigned job is available for you.',
+          });
+
+          // Notify the customer that a new worker is on the way
+          io.to(`booking-${job.bookingId}`).emit('job-status-update', {
+            bookingId: job.bookingId,
+            jobStatus: 'assigned',
+            bookingStatus: 'assigned',
+            message: 'A new worker has been assigned to your booking.',
+          });
+        }
+
+        return res.json({
+          success: true,
+          reassigned: true,
+          workerId: reassignResult.worker.id,
+          message: 'Job reassigned to a new worker.',
+        });
+      }
+
+      // No worker found — cancel the booking entirely
+      await job.Booking.update({
+        status: 'cancelled',
+        cancellationReason: `No available worker after rejection: ${reason || 'no reason'}`,
+      });
+
+      if (io) {
+        io.to(`booking-${job.bookingId}`).emit('job-status-update', {
+          bookingId: job.bookingId,
+          jobStatus: 'cancelled',
+          bookingStatus: 'cancelled',
+          message: 'No workers available. Booking cancelled. Refund initiated.',
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        reassigned: false,
+        reason: reassignResult.reason,
+        message: 'No available worker found. Booking cancelled.',
+      });
+    }
+
+    // Cancellation only
+    await job.Booking.update({
+      status: 'cancelled',
+      cancellationReason: reason || 'Worker rejected the job',
+    });
+
+    return res.json({
+      success: true,
+      reassigned: false,
+      message: 'Job cancelled.',
+    });
+  } catch (err) {
+    next(err);
   }
 };

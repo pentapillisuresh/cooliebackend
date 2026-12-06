@@ -95,6 +95,10 @@ const Job = sequelize.define('Job', {
     type: DataTypes.TEXT,
     allowNull: true,
   },
+  reason: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+  },
   // Rating given by user (after completion)
   rating: {
     type: DataTypes.FLOAT,

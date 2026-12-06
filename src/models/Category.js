@@ -15,7 +15,7 @@ const Category = sequelize.define('Category', {
   slug: {
     type: DataTypes.STRING(100),
     allowNull: false,
-    unique: true,
+    unique: false,
   },
   icon: {
     type: DataTypes.STRING(255),

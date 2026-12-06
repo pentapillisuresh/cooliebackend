@@ -25,8 +25,8 @@ const QuizQuestion = require('./QuizQuestion');
 const WithdrawalRequest = require('./WithdrawalRequest');
 const Cart     = require('./Cart');
 const CartItem = require('./CartItem');
+const JobRejection = require('./JobRejection');
 
-// ============================================================
 // USER ↔ WORKER
 // One User has one Worker
 // ============================================================
@@ -408,6 +408,10 @@ Service.hasMany(CartItem,   { foreignKey: 'serviceId', as: 'CartItems' });
 
 Booking.belongsTo(Cart, { foreignKey: 'cartId', as: 'Cart' });
 Cart.hasMany(Booking,    { foreignKey: 'cartId', as: 'Bookings' });
+
+JobRejection.belongsTo(Job, { foreignKey: 'jobId' });
+JobRejection.belongsTo(Worker, { foreignKey: 'workerId' });
+Job.hasMany(JobRejection, { foreignKey: 'jobId', as: 'Rejections' });
 // ============================================================
 // EXPORT MODELS
 // ============================================================
@@ -430,7 +434,7 @@ module.exports = {
   // Bookings & Jobs
   Booking,
   Job,
-
+  JobRejection,
   // Documents
   Document,
 

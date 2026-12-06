@@ -28,7 +28,7 @@ const Service = sequelize.define('Service', {
   slug: {
     type: DataTypes.STRING(200),
     allowNull: false,
-    unique: true,
+    unique: false,
   },
   description: {
     type: DataTypes.TEXT,

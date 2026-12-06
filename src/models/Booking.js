@@ -113,6 +113,8 @@ const Booking = sequelize.define('Booking', {
       'completed',      // work done
       'payment-pending',// completed but unpaid
       'cancelled',
+      'rejected',
+      'reassigning',
       'postponed'
     ),
     defaultValue: 'pending',

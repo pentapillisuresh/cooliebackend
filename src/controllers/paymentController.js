@@ -5,6 +5,7 @@ const { PAYMENT_STATUS, BOOKING_STATUS } = require('../utils/constants');
 const { Op } = require('sequelize');
 const { getPagination, getPagingData } = require('../utils/helpers');
 const { assignWorkerToBooking } = require('../utils/workerAssignment');
+const PaymentBooking = require('../models/PaymentBooking');
 
 // Initialize Razorpay instance
 const razorpay = new Razorpay({
@@ -106,6 +107,13 @@ exports.createRazorpayOrder = async (req, res, next) => {
       },
     });
 
+    await PaymentBooking.bulkCreate(
+      bookings.map((booking) => ({
+        paymentId: payment.id,
+        bookingId: booking.id,
+        allocatedAmount: booking.totalAmount,
+      }))
+    );
     res.status(201).json({
       success: true,
       data: {
@@ -403,7 +411,7 @@ exports.handleWebhook = async (req, res) => {
         // Update booking status
         const booking = await Booking.findByPk(payment.bookingId);
         if (booking) {
-          await booking.update({ status: BOOKING_STATUS.COMPLETED, paymentStatus: PAYMENT_STATUS.PAID });
+          await booking.update({ status: BOOKING_STATUS.PAYMENT_PAID, paymentStatus: PAYMENT_STATUS.PAID });
         }
       }
     } else if (event === 'payment.failed') {
@@ -450,13 +458,16 @@ exports.refundPayment = async (req, res, next) => {
     }
 
     // Initiate refund via Razorpay
-    const refundOptions = {
-      payment_id: payment.razorpayPaymentId,
-      amount: Math.round(payment.amount * 100), // in paise
-      notes: { bookingId: bookingId.toString(), reason: reason || 'Admin initiated refund' },
-    };
-
-    const refund = await razorpay.payments.refund(refundOptions);
+    const refund = await razorpay.payments.refund(
+      payment.razorpayPaymentId,
+      {
+        amount: Math.round(payment.amount * 100),
+        notes: {
+          bookingId: String(bookingId),
+          reason: reason || 'Refund requested',
+        },
+      }
+    );
 
     // Update payment status
     await payment.update({

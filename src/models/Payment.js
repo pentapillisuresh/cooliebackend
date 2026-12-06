@@ -60,6 +60,34 @@ const Payment = sequelize.define('Payment', {
     type: DataTypes.STRING(50),
     allowNull: true,
   },
+
+// Refund tracking fields
+
+refundedAmount: {
+  type: DataTypes.DECIMAL(10, 2),
+  allowNull: false,
+  defaultValue: 0.00,
+},
+
+reservedRefundAmount: {
+  type: DataTypes.DECIMAL(10, 2),
+  allowNull: false,
+  defaultValue: 0.00,
+},
+
+refundStatus: {
+  type: DataTypes.ENUM(
+    'none',
+    'requested',
+    'processing',
+    'partial',
+    'refunded',
+    'failed'
+  ),
+  allowNull: false,
+  defaultValue: 'none',
+},
+
   razorpaySignature: {
     type: DataTypes.STRING(200),
     allowNull: true,

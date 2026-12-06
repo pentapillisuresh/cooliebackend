@@ -26,6 +26,8 @@ const WithdrawalRequest = require('./WithdrawalRequest');
 const Cart     = require('./Cart');
 const CartItem = require('./CartItem');
 const JobRejection = require('./JobRejection');
+const PaymentBooking = require('./PaymentBooking');
+const Refund = require('./Refund');
 
 // USER ↔ WORKER
 // One User has one Worker
@@ -412,6 +414,48 @@ Cart.hasMany(Booking,    { foreignKey: 'cartId', as: 'Bookings' });
 JobRejection.belongsTo(Job, { foreignKey: 'jobId' });
 JobRejection.belongsTo(Worker, { foreignKey: 'workerId' });
 Job.hasMany(JobRejection, { foreignKey: 'jobId', as: 'Rejections' });
+
+Payment.hasMany(Refund, {
+  foreignKey: 'paymentId',
+  as: 'refunds',
+});
+
+Refund.belongsTo(Payment, {
+  foreignKey: 'paymentId',
+  as: 'payment',
+});
+
+Booking.hasMany(Refund, {
+  foreignKey: 'bookingId',
+  as: 'refunds',
+});
+
+Refund.belongsTo(Booking, {
+  foreignKey: 'bookingId',
+  as: 'booking',
+});
+
+Refund.belongsTo(User, {
+  foreignKey: 'userId',
+  as: 'user',
+});
+
+Payment.hasMany(PaymentBooking, {
+  foreignKey: 'paymentId',
+  as: 'bookingAllocations',
+});
+
+PaymentBooking.belongsTo(Payment, {
+  foreignKey: 'paymentId',
+});
+
+Booking.hasMany(PaymentBooking, {
+  foreignKey: 'bookingId',
+});
+
+PaymentBooking.belongsTo(Booking, {
+  foreignKey: 'bookingId',
+});
 // ============================================================
 // EXPORT MODELS
 // ============================================================
@@ -426,7 +470,7 @@ module.exports = {
 
   // Address
   Address,
-
+  Refund,
   // Services
   Category,
   Service,
@@ -440,7 +484,7 @@ module.exports = {
 
   // Payments
   Payment,
-
+  PaymentBooking,
   // Reviews
   Review,
 

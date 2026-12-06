@@ -35,6 +35,8 @@ const Job = sequelize.define('Job', {
       'in-progress',    // worker started
       'completed',      // work done
       'cancelled',
+      'rejected',
+      'reassigning',
       'postponed'
     ),
     defaultValue: 'pending',

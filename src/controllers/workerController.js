@@ -265,6 +265,7 @@ exports.updateLocation = async (req, res, next) => {
  * working = currently working
  * inactive = unavailable
  */
+
 exports.toggleAvailability = async (req, res, next) => {
   try {
     const worker = await Worker.findOne({
@@ -284,15 +285,41 @@ exports.toggleAvailability = async (req, res, next) => {
         ? 'inactive'
         : 'active';
 
-    await worker.update({
-      status,
-    });
+    const updateData = { status };
+
+    // Update location only when becoming active
+    if (status === 'active') {
+      const { latitude, longitude } = req.body;
+
+      if (
+        latitude === undefined ||
+        longitude === undefined ||
+        !Number.isFinite(Number(latitude)) ||
+        !Number.isFinite(Number(longitude)) ||
+        Number(latitude) < -90 ||
+        Number(latitude) > 90 ||
+        Number(longitude) < -180 ||
+        Number(longitude) > 180
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'Valid latitude and longitude are required',
+        });
+      }
+
+      updateData.latitude = Number(latitude);
+      updateData.longitude = Number(longitude);
+    }
+
+    await worker.update(updateData);
 
     return res.status(200).json({
       success: true,
       data: {
         status,
         isAvailable: status === 'active',
+        latitude: worker.latitude,
+        longitude: worker.longitude,
       },
     });
   } catch (error) {

@@ -150,7 +150,7 @@ const assignWorkerToBooking = async (booking, service, location = null) => {
     location || { latitude: booking.latitude, longitude: booking.longitude },
     []
   );
-
+ 
   if (!worker) {
     // ─── Create a Job entry purely to record the failure ───
     const failedJob = await Job.create({
@@ -159,7 +159,7 @@ const assignWorkerToBooking = async (booking, service, location = null) => {
       status: JOB_STATUS.CANCELLED, // Mark as cancelled/failed
       userLatitude: booking.latitude,
       userLongitude: booking.longitude,
-      notes: `[AUTO-ASSIGN FAILED] ${reason}`,
+      reason: `[AUTO-ASSIGN FAILED] ${reason}`,
       assignedAt: new Date(),
     });
     console.log(`⚠️ Assignment failed for booking ${booking.id}: ${reason}`);
@@ -174,7 +174,7 @@ const assignWorkerToBooking = async (booking, service, location = null) => {
     userLatitude: booking.latitude,
     userLongitude: booking.longitude,
     assignedAt: new Date(),
-    notes: 'Auto-assigned based on distance, availability, and workload.',
+    reason: 'Auto-assigned based on distance, availability, and workload.',
   });
   
   await booking.update({ status: job.status });
@@ -228,7 +228,7 @@ const reassignJob = async (jobId, excludeWorkerIds = []) => {
     // Append the failure reason to the existing job's notes
     const currentNotes = job.notes ? `${job.notes}\n` : '';
     await job.update({
-      notes: `${currentNotes}[REASSIGN FAILED] ${reason}`,
+      reason: `${currentNotes}[REASSIGN FAILED] ${reason}`,
     });
     return { reassigned: false, reason };
   }
@@ -243,7 +243,7 @@ const reassignJob = async (jobId, excludeWorkerIds = []) => {
     completionOtp: Math.floor(100000 + Math.random() * 900000).toString(),
     startedAt: null,
     completedAt: null,
-    notes: `${currentNotes}[REASSIGNED] from worker ${excludeWorkerIds.join(',')} to ${newWorker.id}`,
+    reason: `${currentNotes}[REASSIGNED] from worker ${excludeWorkerIds.join(',')} to ${newWorker.id}`,
   });
 
   await booking.update({ status: 'assigned' });

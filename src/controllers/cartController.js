@@ -122,6 +122,7 @@ exports.addItem = async (req, res, next) => {
       // NEW — address can arrive at top level OR inside `details`
       addressId,
       address,
+      liveUnitPrice,
       latitude,
       longitude,
     } = req.body;
@@ -150,7 +151,7 @@ exports.addItem = async (req, res, next) => {
     const itemLongitude = longitude ?? details.longitude ?? null;
 
     const qty = Math.max(1, parseInt(quantity, 10) || 1);
-    const unitPrice = +calculateUnitPrice(service, details).toFixed(2);
+    const unitPrice = liveUnitPrice / qty
     const lineTotal = +(unitPrice * qty).toFixed(2);
 
     const item = await CartItem.create({

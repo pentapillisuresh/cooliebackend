@@ -11,6 +11,7 @@ router.post('/send-otp', authController.sendOTP);
 router.post('/send-worker-otp', authController.sendWorkerOTP);
 router.post('/verify-otp', authController.verifyOTP);
 router.post('/resend-otp', authController.resendOTP);
+router.post('/resend-worker-otp', authController.resendWorkerOTP);
 
 // ─── Protected routes ──────────────────────────────────────────────
 router.get('/profile', auth, authController.getProfile);

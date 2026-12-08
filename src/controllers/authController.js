@@ -331,9 +331,37 @@ exports.resendOTP = async (req, res, next) => {
       return res.status(400).json({ error: 'Mobile number is required' });
     }
 
-    const user = await User.findOne({ where: { mobile } });
+    const user = await User.findOne({ where: { mobile,role:"user" } });
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
+    }
+
+    // Check for rate limiting (optional: prevent spam)
+    // Can track lastOTPSentAt in User model
+
+    const newOtp = generateOTP();
+    const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
+
+    await user.update({ otp: newOtp, otpExpiry });
+    const smsResponse = await sendSMS(user.mobile, newOtp);
+
+    res.status(200).json({ success: true, message: 'OTP resent successfully' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+exports.resendWorkerOTP = async (req, res, next) => {
+  try {
+    const { mobile } = req.body;
+
+    if (!mobile) {
+      return res.status(400).json({ error: 'Mobile number is required' });
+    }
+
+    const user = await User.findOne({ where: { mobile,role:"worker"} });
+    if (!user) {
+      return res.status(404).json({ error: 'Worker not found' });
     }
 
     // Check for rate limiting (optional: prevent spam)

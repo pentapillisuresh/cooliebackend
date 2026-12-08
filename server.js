@@ -51,6 +51,7 @@ const seedDatabase = async () => {
             label: 'Body Area',
             type: 'select',
             required: true,
+            multiple: true,
             options: [
               { value: 'Upper lip / chin', price: 99 },
               { value: 'Underarms', price: 149 },
@@ -73,6 +74,7 @@ const seedDatabase = async () => {
             label: 'Body Area',
             type: 'select',
             required: true,
+            multiple: true,
             options: [
               { value: 'Upper lip / chin', price: 129 },
               { value: 'Underarms', price: 199 },
@@ -94,6 +96,7 @@ const seedDatabase = async () => {
             label: 'Areas',
             type: 'select',
             required: true,
+            multiple: true,
             options: [
               { value: 'Eyebrows', price: 50 },
               { value: 'Upper lip', price: 40 },
@@ -255,6 +258,7 @@ const seedDatabase = async () => {
             label: 'Service Type',
             type: 'select',
             required: true,
+            multiple: true,
             options: [
               { value: 'Inspection / diagnosis', price: 299 },
               { value: 'Jet / foam service', price: 599 },
@@ -311,6 +315,7 @@ const seedDatabase = async () => {
             key: 'fridgeType',
             label: 'Fridge Type',
             type: 'select',
+            multiple: true,
             options: ['Single Door', 'Double Door', 'Side-by-Side', 'French Door'],
           },
           { key: 'issue', label: 'Issue', type: 'textarea', required: true, placeholder: 'Describe the problem' },
@@ -325,6 +330,7 @@ const seedDatabase = async () => {
             label: 'Service Type',
             type: 'select',
             required: true,
+            multiple: true,
             options: [
               { value: 'Inspection / check-up', price: 199 },
               { value: 'Repair with parts', price: 499 },
@@ -346,6 +352,7 @@ const seedDatabase = async () => {
             label: 'Home Size',
             type: 'select',
             required: true,
+            multiple: true,
             options: [
               { value: '1 BHK', price: 2499 },
               { value: '2 BHK', price: 3499 },
@@ -411,6 +418,7 @@ const seedDatabase = async () => {
             label: 'Item Type',
             type: 'select',
             required: true,
+            multiple: true,
             options: [
               { value: 'Sofa 2-seat', price: 399 },
               { value: 'Sofa 3-seat', price: 599 },
@@ -419,8 +427,8 @@ const seedDatabase = async () => {
               { value: 'Carpet (each additional 50 sq ft)', price: 250 },
             ],
           },
-          { key: 'fabricType', label: 'Fabric Type', type: 'select', options: ['Cotton', 'Leather', 'Synthetic', 'Wool'] },
-          { key: 'serviceType', label: 'Service Type', type: 'select', options: ['Shampooing', 'Dry Cleaning', 'Steam Cleaning'] },
+          { key: 'fabricType', label: 'Fabric Type', type: 'select',multiple: true, options: ['Cotton', 'Leather', 'Synthetic', 'Wool'] },
+          { key: 'serviceType', label: 'Service Type', type: 'select',multiple: true, options: ['Shampooing', 'Dry Cleaning', 'Steam Cleaning'] },
         ],
         { type: 'from_option', field: 'itemType' },
       ),
@@ -432,6 +440,7 @@ const seedDatabase = async () => {
             label: 'Pest Type',
             type: 'select',
             required: true,
+            multiple: true,
             options: [
               { value: 'Cockroach', price: 1249 },
               { value: 'Ant', price: 999 },
@@ -544,6 +553,7 @@ const seedDatabase = async () => {
             key: 'coats',
             label: 'Coats',
             type: 'select',
+            multiple: true,
             options: [
               { value: '1 Coat', price: 0 },
               { value: '2 Coats', price: 5 },
@@ -554,6 +564,7 @@ const seedDatabase = async () => {
             key: 'paintType',
             label: 'Paint Type',
             type: 'select',
+            multiple: true,
             options: [
               { value: 'Emulsion', price: 5 },
               { value: 'Distemper', price: 2 },
@@ -572,7 +583,7 @@ const seedDatabase = async () => {
       
       waterproofing: createDefaultMetadata(
         [
-          { key: 'location', label: 'Location', type: 'select', required: true, options: ['Balcony', 'Terrace', 'Bathroom', 'Basement', 'Roof'] },
+          { key: 'location', label: 'Location', type: 'select', required: true,multiple: true, options: ['Balcony', 'Terrace', 'Bathroom', 'Basement', 'Roof'] },
           { key: 'area', label: 'Area (sq ft)', type: 'number', required: true },
           { key: 'issueType', label: 'Issue Type', type: 'select', options: ['Leakage', 'Dampness', 'Cracks', 'Seepage'] },
           { key: 'surfaceType', label: 'Surface Type', type: 'select', options: ['Concrete', 'Tiled', 'Metal', 'Wood'] },
@@ -856,6 +867,7 @@ demolition: createDefaultMetadata(
             label: 'Service Type',
             type: 'select',
             required: true,
+            multiple: true,
             options: [
               { value: 'Pruning', price: 299 },
               { value: 'Weeding', price: 249 },
@@ -889,6 +901,7 @@ demolition: createDefaultMetadata(
             label: 'Equipment',
             type: 'select',
             required: true,
+            multiple: true,
             options: [
               { value: 'Tractor / tiller', price: 2500 },
               { value: 'Rotavator', price: 2800 },

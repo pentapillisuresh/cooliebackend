@@ -118,8 +118,6 @@ exports.addItem = async (req, res, next) => {
       specialInstructions,
       scheduledDate,
       scheduledTime,
-
-      // NEW — address can arrive at top level OR inside `details`
       addressId,
       address,
       liveUnitPrice,
@@ -152,6 +150,7 @@ exports.addItem = async (req, res, next) => {
 
     const qty = Math.max(1, parseInt(quantity, 10) || 1);
     const unitPrice = liveUnitPrice / qty
+
     const lineTotal = +(unitPrice * qty).toFixed(2);
 
     const item = await CartItem.create({
@@ -161,12 +160,10 @@ exports.addItem = async (req, res, next) => {
       quantity: qty,
       unitPrice,
       lineTotal,
-
       addressId: itemAddressId,
       address: itemAddress,
       latitude: itemLatitude,
       longitude: itemLongitude,
-
       scheduledDate: scheduledDate || null,
       scheduledTime: scheduledTime || null,
       specialInstructions: specialInstructions || null,
@@ -220,7 +217,7 @@ exports.updateItem = async (req, res, next) => {
       ? Math.max(1, parseInt(req.body.quantity, 10) || 1)
       : item.quantity;
 
-    const unitPrice = +calculateUnitPrice(item.Service, details).toFixed(2);
+    const unitPrice = item.unitPrice
     const lineTotal = +(unitPrice * qty).toFixed(2);
 
     // src/controllers/cartController.js — exports.updateItem

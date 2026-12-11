@@ -28,6 +28,7 @@ const CartItem = require('./CartItem');
 const JobRejection = require('./JobRejection');
 const PaymentBooking = require('./PaymentBooking');
 const Refund = require('./Refund');
+const Referral = require('./Referral');
 
 // USER ↔ WORKER
 // One User has one Worker
@@ -456,6 +457,10 @@ Booking.hasMany(PaymentBooking, {
 PaymentBooking.belongsTo(Booking, {
   foreignKey: 'bookingId',
 });
+
+// models/index.js
+Referral.belongsTo(User, { foreignKey: 'referredId', as: 'Referred' });
+Referral.belongsTo(User, { foreignKey: 'referrerId', as: 'Referrer' });
 // ============================================================
 // EXPORT MODELS
 // ============================================================
@@ -471,6 +476,7 @@ module.exports = {
   // Address
   Address,
   Refund,
+  Referral,
   // Services
   Category,
   Service,

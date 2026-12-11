@@ -138,6 +138,9 @@ router.put(
 );
 
 
+router.get('/wallet',  workerController.getWorkerWallet);
+router.get('/earnings',  workerController.getEarningsHistory);
+
 // ============================================================
 // ADMIN - DELETE WORKER
 // ============================================================

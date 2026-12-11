@@ -50,6 +50,12 @@ const User = sequelize.define('User', {
     defaultValue: true,
     allowNull: false,
   },
+  wallet: {
+    type: DataTypes.DECIMAL(10, 2),
+    defaultValue: 0.00,
+    allowNull: false,
+    comment: 'Referral bonus + promotional credit balance',
+  },
   otp: {
     type: DataTypes.STRING(6),
     allowNull: true,

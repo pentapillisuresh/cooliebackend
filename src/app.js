@@ -32,6 +32,7 @@ const cartRoutes = require('./routes/cartRoutes')
 const deleteRoute = require('./routes/accountDeletionRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const refundRoutes = require('./routes/refundRoutes');
+const referralRoutes = require('./routes/referralRoutes');
 
 const app = express();
 // ... error handler// Middleware
@@ -69,6 +70,7 @@ app.use('/api/cart', cartRoutes);
 app.use('/api/account/delete', deleteRoute);
 app.use('/api/admin', adminRoutes);
 app.use('/api/refunds', refundRoutes);
+app.use('/api/referral', referralRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

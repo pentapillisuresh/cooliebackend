@@ -81,14 +81,25 @@ exports.getJobById = async (req, res, next) => {
       return res.status(404).json({ error: 'Job not found' });
     }
 
-    // Authorization: only the assigned worker or admin
-    // if (req.user.role !== 'admin' ) {
-    //   return res.status(403).json({ error: 'Access denied' });
-    // }
+    // Attach a computed `commissionPreview` for in-progress jobs
+    // (so the worker sees what they'll earn before completing)
+    const booking = job.Booking;
+    const serviceAmount = parseFloat(booking?.servicePrice) || 0;
+    const previewEarning = +(serviceAmount * 0.85).toFixed(2);
+    const previewPlatformFee = +(serviceAmount * 0.15).toFixed(2);
 
     res.status(200).json({
       success: true,
-      data: job,
+      data: {
+        ...job.toJSON(),
+        commissionPreview: {
+          serviceAmount,
+          workerEarning: job.workerEarning ?? previewEarning,
+          platformFee: job.platformFee ?? previewPlatformFee,
+          rate: 0.85,
+          isFinal: job.status === 'completed',
+        },
+      },
     });
   } catch (error) {
     next(error);
@@ -611,7 +622,7 @@ exports.reassignJob = async (req, res, next) => {
     }
 
     // Can only reassign if not completed or cancelled
-    if ([JOB_STATUS.COMPLETED, JOB_STATUS.CANCELLED].includes(job.status)) {
+    if ([JOB_STATUS.COMPLETED, JOB_STATUS.PENDING].includes(job.status)) {
       return res.status(400).json({ error: 'Cannot reassign a completed or cancelled job' });
     }
 

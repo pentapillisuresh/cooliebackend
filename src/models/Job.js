@@ -101,6 +101,21 @@ const Job = sequelize.define('Job', {
     type: DataTypes.TEXT,
     allowNull: true,
   },
+  workerEarning: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: true,
+    comment: '85% of service amount — credited to worker',
+  },
+  platformFee: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: true,
+    comment: '15% platform commission',
+  },
+  referralBonusPaid: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
+    comment: 'True if this job triggered a referral bonus payout',
+  },
   // Rating given by user (after completion)
   rating: {
     type: DataTypes.FLOAT,

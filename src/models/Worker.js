@@ -16,7 +16,7 @@ const Worker = sequelize.define('Worker', {
     },
   },
   profession: {
-    type: DataTypes.STRING(100),
+    type: DataTypes.STRING,
     allowNull: false,
   },
   experience: {
@@ -36,6 +36,12 @@ const Worker = sequelize.define('Worker', {
   totalJobs: {
     type: DataTypes.INTEGER,
     defaultValue: 0,
+  },
+  wallet: {
+    type: DataTypes.DECIMAL(10, 2),
+    defaultValue: 0.00,
+    allowNull: false,
+    comment: 'Available earnings balance for the worker',
   },
   schedule: {
     type: DataTypes.JSON,

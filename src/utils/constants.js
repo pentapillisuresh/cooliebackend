@@ -26,6 +26,7 @@ const USER_ROLES = {
   
   // ─── Job Status ──────────────────────────────────────────────────────
   const JOB_STATUS = {
+    PENDING: 'pending',
     ASSIGNED: 'assigned',
     ACCEPTED: 'accepted',
     ONTHEWAY: 'on-the-way',
@@ -49,6 +50,12 @@ const USER_ROLES = {
     CARD: 'card',
     UPI: 'upi',
     WALLET: 'wallet',
+  };
+  
+  const PAYMENT_CONFIG = {
+    WORKER_COMMISSION_RATE: 0.85,
+    PLATFORM_FEE_RATE: 0.15,
+    REFERRAL_BONUS_AMOUNT: 100.00,   // ₹100 to the referrer
   };
   
   // ─── Document Types ─────────────────────────────────────────────────
@@ -104,6 +111,7 @@ const USER_ROLES = {
     JOB_STATUS,
     PAYMENT_STATUS,
     PAYMENT_METHODS,
+    PAYMENT_CONFIG,
     DOCUMENT_TYPES,
     FILE_LIMITS,
     OTP_CONFIG,

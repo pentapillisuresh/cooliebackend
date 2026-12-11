@@ -1,20 +1,6 @@
-const {
-  Worker,
-  User,
-  Document,
-  BankDetail,
-  Job,
-  Booking,
-  Review,
-  Payment,
-} = require('../models');
-
-const {
-  getPagination,
-  getPagingData,
-} = require('../utils/helpers');
-
-const { Op } = require('sequelize');
+const {Worker,User,Document,BankDetail,Job,Booking,Review,Payment,Service, sequelize} = require('../models');
+const {getPagination,getPagingData} = require('../utils/helpers');
+const { Op, fn, col } = require('sequelize');
 
 // ─────────────────────────────────────────────────────────────
 // Worker Registration & Profile
@@ -782,6 +768,104 @@ exports.verifyWorker = async (
     });
   } catch (error) {
     next(error);
+  }
+};
+
+
+/**
+ * GET /api/workers/wallet
+ * Returns wallet balance + summary of earnings.
+ */
+exports.getWorkerWallet = async (req, res, next) => {
+  try {
+    const worker = await Worker.findOne({ where: { userId: req.user.id } });
+    if (!worker) return res.status(404).json({ error: 'Worker profile not found' });
+
+    // Total earned (all completed jobs)
+    const totalEarnedRow = await Job.findOne({
+      attributes: [[fn('SUM', col('workerEarning')), 'total']],
+      where: { workerId: worker.id, status: 'completed' },
+      raw: true,
+    });
+    const totalEarned = parseFloat(totalEarnedRow?.total) || 0;
+
+    // Pending earnings (completed but not yet settled — if you have a settlement step)
+    const pendingRow = await Job.findOne({
+      attributes: [[fn('SUM', col('workerEarning')), 'total']],
+      where: {
+        workerId: worker.id,
+        status: 'completed',
+        // If you add a `settledAt` column later, add `settledAt: null` here
+      },
+      raw: true,
+    });
+    const pendingEarnings = parseFloat(pendingRow?.total) || 0;
+
+    return res.json({
+      success: true,
+      data: {
+        walletBalance: parseFloat(worker.wallet) || 0,
+        totalEarned,
+        pendingEarnings,
+        currency: 'INR',
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * GET /api/workers/earnings?page=1&limit=20
+ * Paginated earnings history (one row per completed job).
+ */
+exports.getEarningsHistory = async (req, res, next) => {
+  try {
+    const worker = await Worker.findOne({ where: { userId: req.user.id } });
+    if (!worker) return res.status(404).json({ error: 'Worker profile not found' });
+
+    const page = parseInt(req.query.page, 10) || 1;
+    const limit = Math.min(parseInt(req.query.limit, 10) || 20, 50);
+    const offset = (page - 1) * limit;
+
+    const { count, rows } = await Job.findAndCountAll({
+      where: { workerId: worker.id, status: 'completed' },
+      include: [
+        {
+          model: Booking,
+          attributes: ['id', 'servicePrice', 'totalAmount', 'scheduledDate', 'address'],
+          include: [
+            { model: Service, attributes: ['id', 'name'] },
+            { model: User, attributes: ['id', 'name'] },
+          ],
+        },
+      ],
+      order: [['completedAt', 'DESC']],
+      limit,
+      offset,
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        totalItems: count,
+        items: rows.map((j) => ({
+          jobId: j.id,
+          bookingId: j.bookingId,
+          serviceName: j.Booking?.Service?.name || 'Service',
+          customerName: j.Booking?.User?.name || 'Customer',
+          completedAt: j.completedAt,
+          serviceAmount: parseFloat(j.Booking?.servicePrice) || 0,
+          workerEarning: parseFloat(j.workerEarning) || 0,
+          platformFee: parseFloat(j.platformFee) || 0,
+        })),
+        totalPages: Math.ceil(count / limit),
+        currentPage: page,
+        itemsPerPage: limit,
+      },
+    });
+  } catch (err) {
+    next(err);
   }
 };
 

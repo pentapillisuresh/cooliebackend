@@ -141,6 +141,38 @@ exports.updateUser = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
+// GET /api/users/wallet
+exports.getUserWallet = async (req, res, next) => {
+  try {
+    const user = await User.findByPk(req.user.id);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    // Total referral earnings
+    const totalReferralEarnings = parseFloat(
+      (await Referral.findOne({
+        attributes: [[sequelize.fn('SUM', sequelize.col('rewardAmount')), 't']],
+        where: { referrerId: user.id, status: 'completed' },
+        raw: true,
+      }))?.t,
+    ) || 0;
+
+    // Count of successful referrals
+    const referralCount = await Referral.count({
+      where: { referrerId: user.id, status: 'completed' },
+    });
+
+    res.json({
+      success: true,
+      data: {
+        walletBalance: parseFloat(user.wallet) || 0,
+        totalReferralEarnings,
+        referralCount,
+        currency: 'INR',
+      },
+    });
+  } catch (err) { next(err); }
+};
+
 exports.deleteUser = async (req, res, next) => {
   try {
     const user = await User.findByPk(req.params.id);

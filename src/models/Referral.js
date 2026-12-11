@@ -6,6 +6,7 @@ const Referral = sequelize.define('Referral', {
   referrerId: { type: DataTypes.INTEGER, allowNull: false }, // User A (sharer)
   referredId: { type: DataTypes.INTEGER, allowNull: false, unique: true }, // User B (new user)
   status: { type: DataTypes.ENUM('pending', 'completed', 'cancelled'), defaultValue: 'pending' },
+  completedAt: {type: DataTypes.DATE,allowNull: true},
   rewardAmount: { type: DataTypes.DECIMAL(10, 2), defaultValue: 100.00 },
 });
 

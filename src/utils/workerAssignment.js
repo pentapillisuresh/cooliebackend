@@ -156,7 +156,7 @@ const assignWorkerToBooking = async (booking, service, location = null) => {
     const failedJob = await Job.create({
       bookingId: booking.id,
       workerId: null, // No worker assigned
-      status: JOB_STATUS.CANCELLED, // Mark as cancelled/failed
+      status: JOB_STATUS.PENDING, // Mark as cancelled/failed
       userLatitude: booking.latitude,
       userLongitude: booking.longitude,
       reason: `[AUTO-ASSIGN FAILED] ${reason}`,

@@ -45,3 +45,32 @@ exports.createReferral = async (req, res) => {
         res.status(500).json({ error: 'Failed to track referral' });
     }
 };
+
+// GET /api/referrals
+exports.getMyReferrals = async (req, res, next) => {
+    try {
+      const referrals = await Referral.findAll({
+        where: { referrerId: req.user.id },
+        include: [
+          {
+            model: User,
+            as: 'Referred',
+            attributes: ['id', 'name', 'mobile'],
+          },
+        ],
+        order: [['createdAt', 'DESC']],
+      });
+  
+      res.json({
+        success: true,
+        data: referrals.map((r) => ({
+          id: r.id,
+          referredUser: r.Referred?.name || 'Anonymous',
+          status: r.status,
+          rewardAmount: parseFloat(r.rewardAmount) || 0,
+          createdAt: r.createdAt,
+          completedAt: r.completedAt,
+        })),
+      });
+    } catch (err) { next(err); }
+  };

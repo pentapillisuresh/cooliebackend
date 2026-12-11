@@ -4,6 +4,7 @@ const { User, Worker, Booking, Job, sequelize } = require('./models');
 const { JOB_STATUS, BOOKING_STATUS } = require('./utils/constants');
 const { generateOTP } = require('./utils/helpers');
 const { reassignJob } = require('./utils/workerAssignment');
+const { completeJobWithRewards } = require('./services/rewardService');
 
 // ─── In-memory stores ──────────────────────────────────────────
 const activeUsers = new Map();       // socket.id -> userId
@@ -233,28 +234,30 @@ const initSocket = (server) => {
     });
 
     // ─── Job status change ─────────────────────────────────
+
     socket.on('job-status-change', async (data) => {
       // Handle each transition in its own transaction to keep it atomic,
       // but release the lock before reassigning (reassignment needs fresh DB reads).
       let t = await sequelize.transaction();
-    
+
       let bookingIdNum, newJobStatus, newBookingStatus, message, reassignRequested, rejectedWorkerId;
-    
+      let rewardResult = null;   // ← holds workerEarning + referralBonus after completion
+
       try {
         const { bookingId, status, otp } = data || {};
         bookingIdNum = Number(bookingId);
-    
+
         console.log('JOB STATUS CHANGE REQUEST:', {
           bookingId: bookingIdNum,
           status,
           userId: socket.userId,
         });
-    
+
         if (!bookingIdNum || !status) {
           await t.rollback();
           return;
         }
-    
+
         // ─── 1. Fetch booking + job ───
         const booking = await Booking.findByPk(bookingIdNum, {
           include: [{ model: Job }],
@@ -264,14 +267,14 @@ const initSocket = (server) => {
           await t.rollback();
           return;
         }
-    
+
         // ─── 2. Authorization ───
         const worker = await Worker.findOne({
           where: { userId: socket.userId },
           transaction: t,
         });
         const isWorker = worker && booking.Job?.workerId === worker.id;
-    
+
         if (!isWorker && socket.userRole !== 'admin') {
           console.warn('AUTH FAILED for job-status-change:', {
             socketUserId: socket.userId,
@@ -282,13 +285,13 @@ const initSocket = (server) => {
           await t.rollback();
           return;
         }
-    
+
         const job = booking.Job;
         if (!job) {
           await t.rollback();
           return;
         }
-    
+
         // ─── 3. State Machine ───
         newJobStatus = job.status;
         newBookingStatus = booking.status;
@@ -296,7 +299,7 @@ const initSocket = (server) => {
         let jobUpdates = {};
         reassignRequested = false;
         rejectedWorkerId = worker?.id || null;
-    
+
         switch (status) {
           case 'accepted':
             if (job.status !== 'assigned') {
@@ -307,7 +310,7 @@ const initSocket = (server) => {
             newBookingStatus = 'accepted';
             message = 'Worker has accepted the job.';
             break;
-    
+
           case 'on-the-way':
             if (job.status !== 'accepted') {
               await t.rollback();
@@ -315,16 +318,18 @@ const initSocket = (server) => {
             }
             newJobStatus = 'on-the-way';
             newBookingStatus = 'on-the-way';
-            const confirmOTP = generateOTP();
-            const otpExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
-            jobUpdates = {
-              startedAt: new Date(),
-              confirmationOtp: confirmOTP,
-              otpExpiry,
-            };
+            {
+              const confirmOTP = generateOTP();
+              const otpExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
+              jobUpdates = {
+                startedAt: new Date(),
+                confirmationOtp: confirmOTP,
+                otpExpiry,
+              };
+            }
             message = 'Worker is on the way.';
             break;
-    
+
           case 'arrived':
             if (job.status !== 'on-the-way') {
               await t.rollback();
@@ -334,7 +339,7 @@ const initSocket = (server) => {
             newBookingStatus = 'arrived';
             message = 'Worker has arrived at the location.';
             break;
-    
+
           case 'started':
             if (job.status !== 'arrived') {
               await t.rollback();
@@ -348,14 +353,17 @@ const initSocket = (server) => {
               await t.rollback();
               return socket.emit('error', { message: 'Invalid work-start OTP' });
             }
-            const completionOtp = Math.floor(100000 + Math.random() * 900000).toString();
-            newJobStatus = 'in-progress';
-            newBookingStatus = 'in-progress';
-            jobUpdates = { completionOtp, confirmationOtp: null };
+            {
+              const completionOtp = Math.floor(100000 + Math.random() * 900000).toString();
+              newJobStatus = 'in-progress';
+              newBookingStatus = 'in-progress';
+              jobUpdates = { completionOtp, confirmationOtp: null };
+            }
             message = 'Work has started.';
             break;
-    
-          case 'completed':
+
+          // ═══ COMPLETED — delegate to reward service ══════════
+          case 'completed': {
             if (job.status !== 'in-progress') {
               await t.rollback();
               return socket.emit('error', { message: 'Work must be in progress to complete' });
@@ -368,13 +376,54 @@ const initSocket = (server) => {
               await t.rollback();
               return socket.emit('error', { message: 'Invalid work-completion OTP' });
             }
-            newJobStatus = 'completed';
-            newBookingStatus = 'completed';
-            jobUpdates = { completedAt: new Date(), completionOtp: null };
-            message = 'Job completed successfully.';
-            break;
-    
-          // ─── NEW: Rejection with reassignment ───
+
+            // Release the outer tx. The reward service opens its own
+            // transaction and holds locks on Job, Worker, User, Referral —
+            // running inside this tx would deadlock.
+            await t.rollback();
+
+            rewardResult = await completeJobWithRewards(job.id);
+
+            if (rewardResult?.alreadyCompleted) {
+              return socket.emit('error', { message: 'Job already completed' });
+            }
+
+            // Emit status change to the booking room
+            io.to(`booking-${bookingIdNum}`).emit('job-status-update', {
+              bookingId: bookingIdNum,
+              jobStatus: 'completed',
+              bookingStatus: 'completed',
+              message: rewardResult?.workerEarning
+                ? `Job completed. Worker earned ₹${rewardResult.workerEarning}.`
+                : 'Job completed successfully.',
+              timestamp: new Date(),
+            });
+
+            // Notify the worker of wallet credit
+            if (rewardResult?.workerEarning && worker) {
+              io.to(`user-${worker.userId}`).emit('wallet-credited', {
+                amount: rewardResult.workerEarning,
+                jobId: job.id,
+                reason: 'job_completion',
+                message: `₹${rewardResult.workerEarning} added to your wallet.`,
+              });
+            }
+
+            // Notify the referrer if a bonus was paid
+            if (rewardResult?.referralBonus) {
+              io.to(`user-${rewardResult.referralBonus.referrerId}`).emit('wallet-credited', {
+                amount: rewardResult.referralBonus.amount,
+                reason: 'referral',
+                message: `You earned ₹${rewardResult.referralBonus.amount} from a referral booking!`,
+              });
+              console.log(
+                `🎁 Referral bonus ₹${rewardResult.referralBonus.amount} credited to user ${rewardResult.referralBonus.referrerId}`,
+              );
+            }
+
+            return; // ← already emitted everything
+          }
+
           case 'rejected':
             if (!['assigned', 'accepted'].includes(job.status)) {
               await t.rollback();
@@ -383,35 +432,34 @@ const initSocket = (server) => {
               });
             }
             newJobStatus = 'rejected';
-            newBookingStatus = 'reassigning'; // temporary, will be updated after reassignment
+            newBookingStatus = 'reassigning';
             jobUpdates = {
               notes: `Rejected by worker ${worker.id}: ${data.reason || 'no reason'}`,
             };
             message = 'Worker rejected the job. Reassigning...';
             reassignRequested = true;
             break;
-    
+
           default:
             await t.rollback();
             return socket.emit('error', { message: `Unhandled status transition: ${status}` });
         }
-    
+
         // ─── 4. Apply current-worker updates ───
         await job.update({ status: newJobStatus, ...jobUpdates }, { transaction: t });
-    
-        // Only update booking status if not reassigning
+
         if (!reassignRequested) {
           await booking.update({ status: newBookingStatus }, { transaction: t });
         }
-    
-        // ─── 5. Commit before reassignment ───
+
+        // ─── 5. Commit ───
         await t.commit();
       } catch (error) {
-        try { await t.rollback(); } catch (_) {}
+        try { await t.rollback(); } catch (_) { }
         console.error('Job status change error:', error);
         return socket.emit('error', { message: 'Failed to update job status' });
       }
-    
+
       // ─── 6. Handle rejection → reassignment (outside the tx) ───
       if (reassignRequested) {
         try {
@@ -419,17 +467,15 @@ const initSocket = (server) => {
             (await Job.findOne({ where: { bookingId: bookingIdNum } })).id,
             [rejectedWorkerId].filter(Boolean),
           );
-    
+
           if (result.reassigned) {
-            // Notify new worker
             io.to(`user-${result.worker.userId}`).emit('new-job-assigned', {
               bookingId: bookingIdNum,
               jobId: result.job.id,
               jobData: result.job,
               message: 'A reassigned job is available for you.',
             });
-    
-            // Notify booking room
+
             io.to(`booking-${bookingIdNum}`).emit('job-status-update', {
               bookingId: bookingIdNum,
               jobStatus: 'assigned',
@@ -437,10 +483,9 @@ const initSocket = (server) => {
               message: 'A new worker has been assigned to your booking.',
               timestamp: new Date(),
             });
-    
+
             console.log(`✅ Reassigned booking ${bookingIdNum} to worker ${result.worker.id}`);
           } else {
-            // No worker available → cancel booking
             const booking = await Booking.findByPk(bookingIdNum);
             if (booking) {
               await booking.update({
@@ -448,7 +493,7 @@ const initSocket = (server) => {
                 cancellationReason: 'No available worker after rejection',
               });
             }
-    
+
             io.to(`booking-${bookingIdNum}`).emit('job-status-update', {
               bookingId: bookingIdNum,
               jobStatus: 'rejected',
@@ -456,7 +501,7 @@ const initSocket = (server) => {
               message: 'No workers available. Booking cancelled. Refund will be initiated.',
               timestamp: new Date(),
             });
-    
+
             console.log(`⚠️ No worker to reassign booking ${bookingIdNum}. Cancelled.`);
           }
         } catch (err) {
@@ -465,7 +510,7 @@ const initSocket = (server) => {
         }
         return;
       }
-    
+
       // ─── 7. Emit for all other transitions ───
       io.to(`booking-${bookingIdNum}`).emit('job-status-update', {
         bookingId: bookingIdNum,
@@ -475,7 +520,7 @@ const initSocket = (server) => {
         timestamp: new Date(),
       });
     });
-    
+
     // ─── Chat message ──────────────────────────────────────
     socket.on('chat-message', async (data) => {
       const { bookingId, message } = data || {};

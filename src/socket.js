@@ -1,15 +1,17 @@
 const socketIO = require('socket.io');
 const jwt = require('jsonwebtoken');
-const { User, Worker, Booking, Job, sequelize } = require('./models');
+const { User,ChatMessage, Worker, Booking, Job, sequelize } = require('./models');
 const { JOB_STATUS, BOOKING_STATUS } = require('./utils/constants');
 const { generateOTP } = require('./utils/helpers');
 const { reassignJob } = require('./utils/workerAssignment');
 const { completeJobWithRewards } = require('./services/rewardService');
+const admin = require('firebase-admin');
 
 // ─── In-memory stores ──────────────────────────────────────────
 const activeUsers = new Map();       // socket.id -> userId
 const userSockets = new Map();       // userId -> Set of socket ids
 const bookingRooms = new Map();      // bookingId -> Set of userIds  ✅ declared
+
 
 /**
  * Initialize Socket.io
@@ -63,6 +65,47 @@ const initSocket = (server) => {
     }
   });
 
+  const getRecipientUserId = async (booking, socket) => {
+    // If the sender is the customer → recipient is the assigned worker
+    if (socket.userRole === 'user') {
+      const worker = await Worker.findByPk(booking.Job?.workerId);
+      return worker?.userId || null;
+    }
+  
+    // If the sender is the worker → recipient is the customer
+    if (socket.userRole === 'worker') {
+      return booking.userId || null;
+    }
+  
+    return null;
+  };
+
+const sendOfflineNotification = async (userId, payload) => {
+  const user = await User.findByPk(userId, { attributes: ['fcmToken'] });
+  if (!user?.fcmToken) return;   // No device registered
+
+  // Only send push if the user has NO active socket
+  const sockets = userSockets.get(userId);
+  if (sockets && sockets.size > 0) return;   // Already online, skip
+
+  try {
+    await admin.messaging().send({
+      token: user.fcmToken,
+      notification: {
+        title: 'New message',
+        body: payload.message.slice(0, 100),
+      },
+      data: {
+        type: 'chat',
+        bookingId: String(payload.bookingId),
+        messageId: String(payload.id),
+      },
+    });
+  } catch (err) {
+    console.warn('FCM push failed:', err.message);
+  }
+};
+
   // ─── Connection handler ─────────────────────────────────────
   io.on('connection', (socket) => {
     const userId = socket.userId;
@@ -72,7 +115,7 @@ const initSocket = (server) => {
     if (!userSockets.has(userId)) userSockets.set(userId, new Set());
     userSockets.get(userId).add(socket.id);
     activeUsers.set(socket.id, userId);
-
+    
     // ─── Join booking room ─────────────────────────────────
     socket.on("join-booking", async ({ bookingId } = {}) => {
       if (!bookingId) return;
@@ -522,31 +565,64 @@ const initSocket = (server) => {
     });
 
     // ─── Chat message ──────────────────────────────────────
-    socket.on('chat-message', async (data) => {
-      const { bookingId, message } = data || {};
-      if (!bookingId || !message) return;
 
-      const { allowed } = await getBookingAccess(
-        socket,
-        bookingId
-      );
+socket.on('chat-message', async (data) => {
+  try {
+    const { bookingId, message, messageType = 'text', metadata = null } = data || {};
 
-      if (!allowed) {
-        return socket.emit("join-error", {
-          bookingId,
-          error: "Access denied",
-        });
-      }
+    // ─── 1. Validate input ───
+    if (!bookingId || !message?.trim()) return;
 
-      io.to(`booking-${bookingId}`).emit('chat-message', {
+    const trimmed = message.trim();
+    if (trimmed.length > 2000) {
+      return socket.emit('chat-error', { message: 'Message too long (max 2000 chars)' });
+    }
+
+    // ─── 2. Authorization ───
+    const { allowed, booking } = await getBookingAccess(socket, bookingId);
+    if (!allowed) {
+      return socket.emit('chat-error', {
         bookingId,
-        message,
-        senderId: socket.userId,
-        senderType: socket.userRole,
-        timestamp: new Date(),
+        error: 'Access denied',
       });
+    }
+
+    // ─── 3. Persist to DB ───
+    const chat = await ChatMessage.create({
+      bookingId: Number(bookingId),
+      senderId: socket.userId,
+      senderType: socket.userRole,          // 'user' | 'worker' | 'admin'
+      message: trimmed,
+      messageType,
+      metadata,
     });
 
+    // ─── 4. Broadcast to the booking room ───
+    const payload = {
+      id: chat.id,
+      bookingId: Number(bookingId),
+      message: trimmed,
+      messageType,
+      metadata,
+      senderId: socket.userId,
+      senderType: socket.userRole,
+      createdAt: chat.createdAt,
+    };
+
+    io.to(`booking-${bookingId}`).emit('chat-message', payload);
+
+    // ─── 5. Push to offline recipient ───
+    // The booking room only reaches connected sockets. If the other party
+    // is offline, we must send a push notification.
+    const recipientId = await getRecipientUserId(booking, socket);
+    if (recipientId) {
+      await sendOfflineNotification(recipientId, payload);
+    }
+  } catch (error) {
+    console.error('chat-message error:', error);
+    socket.emit('chat-error', { message: 'Failed to send message' });
+  }
+});
     // ─── Disconnect ────────────────────────────────────────
     socket.on('disconnect', () => {
       console.log(`🔴 User ${userId} disconnected (${socket.id})`);

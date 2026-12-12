@@ -33,6 +33,7 @@ const deleteRoute = require('./routes/accountDeletionRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const refundRoutes = require('./routes/refundRoutes');
 const referralRoutes = require('./routes/referralRoutes');
+const chatRoutes = require('./routes/chatRoutes')
 
 const app = express();
 // ... error handler// Middleware
@@ -65,15 +66,15 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/promotions', promotionRoutes);
 app.use('/api/location', locationRoutes);
-app.use('/api/withdrawals',withdrawalRoutes );
+app.use('/api/withdrawals', withdrawalRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/account/delete', deleteRoute);
 app.use('/api/admin', adminRoutes);
 app.use('/api/refunds', refundRoutes);
 app.use('/api/referral', referralRoutes);
-
-// Health check
+app.use('/api/chat', chatRoutes);// Health check
 app.get('/api/health', (req, res) => {
+
   res.status(200).json({ status: 'OK', timestamp: new Date() });
 });
 

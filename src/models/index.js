@@ -29,6 +29,8 @@ const JobRejection = require('./JobRejection');
 const PaymentBooking = require('./PaymentBooking');
 const Refund = require('./Refund');
 const Referral = require('./Referral');
+const ChatMessage = require('./ChatMessage');
+
 
 // USER ↔ WORKER
 // One User has one Worker
@@ -461,6 +463,12 @@ PaymentBooking.belongsTo(Booking, {
 // models/index.js
 Referral.belongsTo(User, { foreignKey: 'referredId', as: 'Referred' });
 Referral.belongsTo(User, { foreignKey: 'referrerId', as: 'Referrer' });
+
+ChatMessage.belongsTo(Booking, { foreignKey: 'bookingId', as: 'Booking' });
+ChatMessage.belongsTo(User,    { foreignKey: 'senderId',  as: 'Sender' });
+Booking.hasMany(ChatMessage,   { foreignKey: 'bookingId', as: 'Messages' });
+
+module.exports = { /* ... */ ChatMessage };
 // ============================================================
 // EXPORT MODELS
 // ============================================================
@@ -518,4 +526,5 @@ module.exports = {
   Certificate,
   Cart,
   CartItem,
+  ChatMessage
 };

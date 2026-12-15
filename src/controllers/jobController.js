@@ -5,6 +5,7 @@ const { Op } = require('sequelize');
 const { createNotification } = require('./notificationController');
 const { messaging } = require('../config/firebase');
 const { reassignJob } = require('../utils/workerAssignment');
+const { completeJobWithRewards } = require('../services/rewardService');
 
 /**
  * Helper: Get worker from authenticated user
@@ -435,32 +436,44 @@ exports.completeJob = async (req, res, next) => {
 
     // Complete job
     await job.update({
-      status: JOB_STATUS.COMPLETED,
-      completedAt: new Date(),
-      completionOtp: null,
       afterPhotos: afterPhotos || job.afterPhotos,
       notes: notes || job.notes,
     });
 
-    // Update booking
-    await Booking.update(
-      {
-        status: BOOKING_STATUS.COMPLETED,
-      },
-      {
-        where: {
-          id: job.bookingId,
-        },
-      }
-    );
 
+    // Save completion photos and notes before reward processing
+    await job.update({
+      afterPhotos: afterPhotos || job.afterPhotos,
+      notes: notes || job.notes,
+    });
+
+    // Complete job and process worker rewards
+    const rewardResult = await completeJobWithRewards(job.id);
+
+    // Prevent duplicate completion
+    if (rewardResult?.alreadyCompleted) {
+      return res.status(400).json({
+        error: 'Job already completed',
+      });
+    }
     // Increment worker's completed jobs
     await worker.increment('totalJobs');
 
+    // Reload updated job
+    await job.reload();
+
     return res.status(200).json({
       success: true,
-      data: job,
-      message: 'Job completed successfully',
+      data: {
+        job,
+        rewards: {
+          workerEarning: rewardResult?.workerEarning || 0,
+          referralBonus: rewardResult?.referralBonus || null,
+        },
+      },
+      message: rewardResult?.workerEarning
+        ? `Job completed successfully. Worker earned ₹${rewardResult.workerEarning}.`
+        : 'Job completed successfully',
     });
   } catch (error) {
     next(error);

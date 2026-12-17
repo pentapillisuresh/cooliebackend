@@ -82,9 +82,10 @@ const initSocket = (server) => {
   };
 
   const sendOfflineNotification = async (userId, payload) => {
-    const user = await User.findByPk(userId, { attributes: ['fcmToken'] });
+    const user = await User.findByPk(userId, { attributes: ['id', 'fcmToken'] });
     if (!user?.fcmToken) return;   // No device registered
-
+console.log("user::",user)
+console.log(" user Token::",user.fcmToken)
     // Only send push if the user has NO active socket
     const sockets = userSockets.get(userId);
     if (sockets && sockets.size > 0) return;   // Already online, skip

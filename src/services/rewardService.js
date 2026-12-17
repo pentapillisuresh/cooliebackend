@@ -1,5 +1,5 @@
 // services/rewardService.js
-const { Job, Booking, Worker, User, Referral, sequelize } = require('../models');
+const { Job, Booking, Worker, User, Referral, sequelize, Service } = require('../models');
 const { Op } = require('sequelize');
 const { PAYMENT_CONFIG } = require('../utils/constants');
 

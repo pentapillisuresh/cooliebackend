@@ -9,7 +9,7 @@ const { Worker, WithdrawalRequest, sequelize } = require('../models');
 //   pendingHolds = SUM of pending request amounts
 //   available    = wallet − pendingHolds
 // ═══════════════════════════════════════════════════════════════
-export const getWorkerBalance = async (workerId) => {
+exports.getWorkerBalanceconst  = async (workerId) => {
     const worker = await Worker.findByPk(workerId, {
         attributes: ['id', 'wallet'],
     });
@@ -31,7 +31,6 @@ export const getWorkerBalance = async (workerId) => {
     };
 };
 
-module.exports.getWorkerBalance = getWorkerBalance;
 
 // ═══════════════════════════════════════════════════════════════
 // POST /api/withdrawals

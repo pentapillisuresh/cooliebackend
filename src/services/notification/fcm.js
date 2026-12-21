@@ -31,7 +31,17 @@ const sendPushNotification = async (
         ...data,
         click_action: clickAction || 'REACTNATIVE_NOTIFICATION_CLICK',
       }).map(([k, v]) => [k, String(v)])
-    ),
+    ),title,
+    body,
+    android: {
+      priority: "high",
+
+      notification: {
+        channelId: "default",
+        sound: "default",
+        priority: "high",
+      },
+    },
   };
 console.log("send notification::",message)
   try {

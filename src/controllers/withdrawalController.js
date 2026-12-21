@@ -1,58 +1,46 @@
 // controllers/withdrawalController.js
 const { Op, fn, col } = require('sequelize');
-const { Worker, Job, Booking, Payment, WithdrawalRequest } = require('../models');
-const { JOB_STATUS, PAYMENT_STATUS } = require('../utils/constants');
+const { Worker, WithdrawalRequest, sequelize } = require('../models');
 
-/**
- * Available wallet balance for a worker.
- *
- *   earned    = SUM(Payment.amount) for payments on this worker's jobs
- *   withdrawn = SUM(WithdrawalRequest.amount) where status in
- *               (pending, approved, completed)   // rejected = refunded
- *   balance   = earned - withdrawn
- */
-const getWorkerBalance = async (workerId) => {
-    // 1. Which bookings belong to this worker?
-    const jobs = await Job.findAll({
-        where: { workerId },
-        attributes: ['bookingId'],
-        raw: true,
+// ═══════════════════════════════════════════════════════════════
+// Balance helper
+//
+//   wallet       = Worker.wallet  (debited only on approval)
+//   pendingHolds = SUM of pending request amounts
+//   available    = wallet − pendingHolds
+// ═══════════════════════════════════════════════════════════════
+export const getWorkerBalance = async (workerId) => {
+    const worker = await Worker.findByPk(workerId, {
+        attributes: ['id', 'wallet'],
     });
-    const bookingIds = jobs.map((j) => j.bookingId).filter(Boolean);
+    if (!worker) return { wallet: 0, pendingHolds: 0, available: 0 };
 
-    let earned = 0;
-    if (bookingIds.length) {
-        const paymentTotal = await Payment.findOne({
-            attributes: [[fn('SUM', col('amount')), 'total']],
-            where: {
-                bookingId: { [Op.in]: bookingIds },
-                status: { [Op.in]: [PAYMENT_STATUS.PAID, 'success'] },
-            },
-            raw: true,
-        });
-        earned = parseFloat(paymentTotal?.total) || 0;
-    }
+    const wallet = parseFloat(worker.wallet) || 0;
 
-    // 2. Sum withdrawals that have already left the wallet
-    const withdrawalTotal = await WithdrawalRequest.findOne({
+    const pendingTotal = await WithdrawalRequest.findOne({
         attributes: [[fn('SUM', col('amount')), 'total']],
-        where: {
-            workerId,
-            status: { [Op.in]: ['pending', 'approved', 'completed'] },
-        },
+        where: { workerId, status: 'pending' },
         raw: true,
     });
-    const withdrawn = parseFloat(withdrawalTotal?.total) || 0;
+    const pendingHolds = parseFloat(pendingTotal?.total) || 0;
 
-    return Math.max(0, earned - withdrawn);
+    return {
+        wallet,
+        pendingHolds,
+        available: Math.max(0, wallet - pendingHolds),
+    };
 };
 
 module.exports.getWorkerBalance = getWorkerBalance;
 
-// ── POST /api/withdrawals ───────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════
+// POST /api/withdrawals
+// ═══════════════════════════════════════════════════════════════
 exports.createWithdrawal = async (req, res, next) => {
     try {
-        const { amount, bankAccountName, bankAccountNumber, bankIfsc, upiId, notes } = req.body;
+        const {
+            amount, bankAccountName, bankAccountNumber, bankIfsc, upiId, notes,
+        } = req.body;
 
         const worker = await Worker.findOne({ where: { userId: req.user.id } });
         if (!worker) return res.status(404).json({ error: 'Worker profile not found' });
@@ -62,16 +50,18 @@ exports.createWithdrawal = async (req, res, next) => {
             return res.status(400).json({ error: 'Minimum withdrawal amount is ₹100' });
         }
 
-        // ✅ compute balance instead of reading user.wallet
-        const balance = await getWorkerBalance(worker.id);
-        if (amt > balance) {
+        // Check against available balance (wallet − pending holds)
+        const { wallet, pendingHolds, available } = await getWorkerBalance(worker.id);
+        if (amt > available) {
             return res.status(400).json({
-                error: 'Insufficient wallet balance',
-                available: balance,
+                error: 'Insufficient available balance',
+                available,
+                wallet,
+                pendingHolds,
             });
         }
 
-        // Block concurrent pending requests
+        // Block a second pending request
         const existingPending = await WithdrawalRequest.findOne({
             where: { workerId: worker.id, status: 'pending' },
         });
@@ -83,14 +73,17 @@ exports.createWithdrawal = async (req, res, next) => {
         }
 
         if (!upiId && !(bankAccountNumber && bankIfsc && bankAccountName)) {
-            return res.status(400).json({ error: 'Provide UPI ID or full bank account details' });
+            return res.status(400).json({
+                error: 'Provide UPI ID or full bank account details',
+            });
         }
 
-        // ✅ No user.update({ wallet }) anymore — the balance is derived.
+        // ─── Create the request — wallet is NOT debited yet ───
         const request = await WithdrawalRequest.create({
             workerId: worker.id,
             userId: req.user.id,
             amount: amt,
+            currency: 'INR',
             bankAccountName: bankAccountName || null,
             bankAccountNumber: bankAccountNumber || null,
             bankIfsc: bankIfsc || null,
@@ -101,20 +94,30 @@ exports.createWithdrawal = async (req, res, next) => {
 
         return res.status(201).json({
             success: true,
-            data: { request, balance: balance - amt },
+            data: {
+                request,
+                balance: {
+                    wallet,
+                    pendingHolds: pendingHolds + amt,
+                    available: available - amt,
+                },
+            },
         });
     } catch (err) {
         next(err);
     }
 };
-// ── GET /api/withdrawals ────────────────────────────────────────────
+
+// ═══════════════════════════════════════════════════════════════
+// GET /api/withdrawals
+// ═══════════════════════════════════════════════════════════════
 exports.listWithdrawals = async (req, res, next) => {
     try {
         const worker = await Worker.findOne({ where: { userId: req.user.id } });
         if (!worker) return res.status(404).json({ error: 'Worker profile not found' });
 
-        const page = Math.max(1, parseInt(req.query.page) || 1);
-        const limit = Math.min(50, parseInt(req.query.limit) || 10);
+        const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+        const limit = Math.min(50, parseInt(req.query.limit, 10) || 10);
         const offset = (page - 1) * limit;
 
         const { count, rows } = await WithdrawalRequest.findAndCountAll({
@@ -139,7 +142,33 @@ exports.listWithdrawals = async (req, res, next) => {
     }
 };
 
-// ── GET /api/withdrawals/:id ────────────────────────────────────────
+// ═══════════════════════════════════════════════════════════════
+// GET /api/withdrawals/balance
+// ═══════════════════════════════════════════════════════════════
+exports.getBalance = async (req, res, next) => {
+    try {
+        const worker = await Worker.findOne({ where: { userId: req.user.id } });
+        if (!worker) return res.status(404).json({ error: 'Worker profile not found' });
+
+        const { wallet, pendingHolds, available } = await getWorkerBalance(worker.id);
+
+        return res.json({
+            success: true,
+            data: {
+                walletBalance: wallet,
+                pendingWithdraw: pendingHolds,
+                availableBalance: available,
+                currency: 'INR',
+            },
+        });
+    } catch (err) {
+        next(err);
+    }
+};
+
+// ═══════════════════════════════════════════════════════════════
+// GET /api/withdrawals/:id
+// ═══════════════════════════════════════════════════════════════
 exports.getWithdrawal = async (req, res, next) => {
     try {
         const worker = await Worker.findOne({ where: { userId: req.user.id } });
@@ -156,41 +185,110 @@ exports.getWithdrawal = async (req, res, next) => {
     }
 };
 
-// ── (Admin) PATCH /api/withdrawals/:id ──────────────────────────────
-// status: 'approved' | 'rejected' | 'completed'
+// ═══════════════════════════════════════════════════════════════
+// PATCH /api/withdrawals/:id  (admin)
+//
+// State machine:
+//   pending → approved    (debit Worker.wallet here)
+//   pending → rejected    (wallet unchanged; pending hold released)
+//   approved → completed  (no wallet change — already debited)
+//   approved → rejected   (debit reversed — credit back to wallet)
+// ═══════════════════════════════════════════════════════════════
 exports.updateWithdrawalStatus = async (req, res, next) => {
+    const t = await sequelize.transaction();
+
     try {
         const { status, transactionRef, rejectionReason } = req.body;
+
         if (!['approved', 'rejected', 'completed'].includes(status)) {
+            await t.rollback();
             return res.status(400).json({ error: 'Invalid status' });
         }
 
-        const request = await WithdrawalRequest.findByPk(req.params.id);
-        if (!request) return res.status(404).json({ error: 'Not found' });
+        const request = await WithdrawalRequest.findByPk(req.params.id, {
+            transaction: t,
+            lock: t.LOCK.UPDATE,
+        });
+        if (!request) {
+            await t.rollback();
+            return res.status(404).json({ error: 'Not found' });
+        }
 
         if (request.status === 'completed' || request.status === 'rejected') {
+            await t.rollback();
             return res.status(409).json({ error: 'Already finalized' });
         }
 
-        if (status === 'rejected') {
-            // Refund the wallet
-            const user = await User.findByPk(request.userId);
-            if (user) {
-                const balance = parseFloat(user.wallet) || 0;
-                await user.update({ wallet: balance + parseFloat(request.amount) });
+        const worker = await Worker.findByPk(request.workerId, {
+            transaction: t,
+            lock: t.LOCK.UPDATE,
+        });
+        if (!worker) {
+            await t.rollback();
+            return res.status(404).json({ error: 'Worker not found' });
+        }
+
+        const amount = parseFloat(request.amount) || 0;
+        const currentWallet = parseFloat(worker.wallet) || 0;
+
+        // ─── Wallet side-effects per transition ───
+
+        if (status === 'approved' && request.status === 'pending') {
+            // pending → approved  ⇒ DEBIT the wallet
+            if (amount > currentWallet) {
+                await t.rollback();
+                return res.status(400).json({
+                    error: 'Worker wallet balance is insufficient',
+                    wallet: currentWallet,
+                    amount,
+                });
+            }
+            await worker.update(
+                { wallet: +(currentWallet - amount).toFixed(2) },
+                { transaction: t },
+            );
+        }
+
+        if (status === 'rejected' && request.status === 'approved') {
+            // approved → rejected ⇒ REFUND (credit back)
+            await worker.update(
+                { wallet: +(currentWallet + amount).toFixed(2) },
+                { transaction: t },
+            );
+        }
+
+        if (status === 'rejected' && request.status === 'pending') {
+            // pending → rejected ⇒ nothing to do. Hold just vanishes.
+        }
+
+        if (status === 'completed') {
+            // approved → completed  ⇒ no wallet change (already debited)
+            // pending → completed   ⇒ not allowed; must approve first
+            if (request.status === 'pending') {
+                await t.rollback();
+                return res.status(400).json({
+                    error: 'Withdrawal must be approved before marking as completed',
+                });
             }
         }
 
-        await request.update({
-            status,
-            transactionRef: transactionRef || request.transactionRef,
-            rejectionReason: rejectionReason || request.rejectionReason,
-            processedAt: new Date(),
-            processedBy: req.user?.id || null,
-        });
+        // ─── Update the request record ───
+        await request.update(
+            {
+                status,
+                transactionRef: transactionRef || request.transactionRef,
+                rejectionReason: rejectionReason || request.rejectionReason,
+                processedAt: new Date(),
+                processedBy: req.user?.id || null,
+            },
+            { transaction: t },
+        );
+
+        await t.commit();
 
         return res.json({ success: true, data: request });
     } catch (err) {
+        await t.rollback();
         next(err);
     }
 };

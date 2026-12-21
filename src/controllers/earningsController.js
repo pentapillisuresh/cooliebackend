@@ -2,6 +2,7 @@ const { Worker, Job, Payment, Booking, WithdrawalRequest } = require('../models'
 const { getPagination } = require('../utils/helpers');
 const { JOB_STATUS, PAYMENT_STATUS } = require('../utils/constants');
 const { Op, fn, col } = require('sequelize');
+const { getWorkerBalance } = require('./withdrawalController');
 
 // ─── Period helpers ─────────────────────────────────────────────
 const startOfDay = (d = new Date()) => {
@@ -53,12 +54,12 @@ exports.getEarningsSummary = async (req, res, next) => {
     const bookingIds = jobs.map((j) => j.bookingId).filter(Boolean);
     const payments = bookingIds.length
       ? await Payment.findAll({
-          where: {
-            bookingId: { [Op.in]: bookingIds },
-            status: { [Op.in]: [PAYMENT_STATUS.PAID, 'success'] },
-          },
-          attributes: ['bookingId', 'status'],
-        })
+        where: {
+          bookingId: { [Op.in]: bookingIds },
+          status: { [Op.in]: [PAYMENT_STATUS.PAID, 'success'] },
+        },
+        attributes: ['bookingId', 'status'],
+      })
       : [];
 
     const paidBookingIds = new Set(payments.map((p) => p.bookingId));
@@ -126,13 +127,16 @@ exports.getEarningsSummary = async (req, res, next) => {
     const totalPlatformFee = round(
       jobs.reduce((sum, j) => sum + (parseFloat(j.platformFee) || 0), 0),
     );
-
+    const { wallet, pendingHolds, available } = await getWorkerBalance(worker.id);
     res.status(200).json({
       success: true,
       data: {
         periods: buckets,
         totalJobs,
-        walletBalance,                          // ✅ from Worker.wallet
+        walletBalance: wallet,           // raw Worker.wallet
+        pendingWithdraw: pendingHolds,   // held for pending requests
+        availableBalance: available,     // wallet − holds
+        // ✅ from Worker.wallet
         totalWithdrawAmount: round(totalWithdrawAmount),
         totalPlatformFee,                       // optional
         // Flat fields for backward compatibility
@@ -358,14 +362,14 @@ exports.getWorkerEarningsSummary = async (req, res, next) => {
     const paidBookingIds = new Set(
       bookingIds.length
         ? (
-            await Payment.findAll({
-              where: {
-                bookingId: { [Op.in]: bookingIds },
-                status: { [Op.in]: [PAYMENT_STATUS.PAID, 'success'] },
-              },
-              attributes: ['bookingId'],
-            })
-          ).map((p) => p.bookingId)
+          await Payment.findAll({
+            where: {
+              bookingId: { [Op.in]: bookingIds },
+              status: { [Op.in]: [PAYMENT_STATUS.PAID, 'success'] },
+            },
+            attributes: ['bookingId'],
+          })
+        ).map((p) => p.bookingId)
         : [],
     );
 

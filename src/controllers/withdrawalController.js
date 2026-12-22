@@ -50,7 +50,7 @@ exports.createWithdrawal = async (req, res, next) => {
         }
 
         // Check against available balance (wallet − pending holds)
-        const { wallet, pendingHolds, available } = await getWorkerBalance(worker.id);
+        const { wallet, pendingHolds, available } = await this.getWorkerBalance(worker.id);
         if (amt > available) {
             return res.status(400).json({
                 error: 'Insufficient available balance',
@@ -149,7 +149,7 @@ exports.getBalance = async (req, res, next) => {
         const worker = await Worker.findOne({ where: { userId: req.user.id } });
         if (!worker) return res.status(404).json({ error: 'Worker profile not found' });
 
-        const { wallet, pendingHolds, available } = await getWorkerBalance(worker.id);
+        const { wallet, pendingHolds, available } = await this.getWorkerBalance(worker.id);
 
         return res.json({
             success: true,

@@ -7,10 +7,10 @@ const { idParamValidator, validate } = require('../utils/validators');
 router.use(auth);
 
 // routes/workerRoutes.js
-router.get('/earnings/summary', earningsController.getEarningsSummary);
-router.get('/earnings/history', earningsController.getEarningsHistory);
-router.get('/earnings/transactions', earningsController.getTransactions);
-router.get('/earnings/wallet', earningsController.getWalletBalance);
+router.get('/summary', earningsController.getEarningsSummary);
+router.get('/history', earningsController.getEarningsHistory);
+router.get('/transactions', earningsController.getTransactions);
+router.get('/wallet', earningsController.getWalletBalance);
 
 // Admin
 router.get('/admin/:workerId/earnings-summary', auth, isAdmin, earningsController.getWorkerEarningsSummary);

@@ -45,7 +45,7 @@ const Refund = sequelize.define('Refund', {
   razorpayRefundId: {
     type: DataTypes.STRING(50),
     allowNull: true,
-    unique: true,
+    unique: false,
   },
 
   amount: {

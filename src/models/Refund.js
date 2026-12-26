@@ -97,7 +97,7 @@ const Refund = sequelize.define('Refund', {
   receipt: {
     type: DataTypes.STRING(100),
     allowNull: false,
-    unique: true,
+    unique: false,
   },
 
   failureReason: {

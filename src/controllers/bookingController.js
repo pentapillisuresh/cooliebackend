@@ -1,9 +1,10 @@
-const { Booking, Service, User, Worker, Job, Payment, Category, Address, Review } = require('../models');
+const { Booking, Service, User, Worker, Job, Payment, Category, Address, Review,Refund} = require('../models');
 const { BOOKING_STATUS, PAYMENT_STATUS, JOB_STATUS } = require('../utils/constants');
 const { generateRandomString, formatResponse, getPagination, getPagingData } = require('../utils/helpers');
 const { Op } = require('sequelize');
 const { createNotification } = require('./notificationController');
 const { assignWorkerToBooking } = require('../utils/workerAssignment');
+const crypto = require('crypto');
 
 /**
  * Create a new booking
@@ -447,45 +448,214 @@ exports.updateGroup = async (req, res, next) => {
   }
 };
 
+// ═══════════════════════════════════════════════════════════════
+// PATCH /api/bookings/:id/cancel
+// Body: { reason, reasonDetails?, refundAmount? }
+//   - reason        : required string
+//   - reasonDetails : optional extended description
+//   - refundAmount  : optional number; if omitted → full refundable balance
+// ═══════════════════════════════════════════════════════════════
 exports.cancelBookingWithReason = async (req, res, next) => {
+  const t = await sequelize.transaction();
+
   try {
     const { id } = req.params;
-    const { reason, reasonDetails } = req.body;
+    const { reason, reasonDetails, refundAmount } = req.body;
 
-    const booking = await Booking.findByPk(id);
+    // ─── 1. Validate reason ───
+    if (!reason || !String(reason).trim()) {
+      await t.rollback();
+      return res.status(400).json({ error: 'Cancellation reason is required' });
+    }
+    const cleanReason = String(reason).trim();
+    const cleanDetails = reasonDetails ? String(reasonDetails).trim() : null;
+
+    // ─── 2. Load booking (row-locked) ───
+    const booking = await Booking.findByPk(id, {
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
     if (!booking) {
+      await t.rollback();
       return res.status(404).json({ error: 'Booking not found' });
     }
 
-    if (req.user.role !== 'admin' && booking.userId !== req.user.id) {
+    // ─── 3. Authorisation ───
+    if (req.user.role !== 'admin' && String(booking.userId) !== String(req.user.id)) {
+      await t.rollback();
       return res.status(403).json({ error: 'Access denied' });
     }
 
+    // ─── 4. Guard already-finalised / non-cancellable statuses ───
     if ([
       BOOKING_STATUS.IN_PROGRESS,
       BOOKING_STATUS.COMPLETED,
-      BOOKING_STATUS.PAYMENT_PENDING,
+      BOOKING_STATUS.ACCEPTED,
+      BOOKING_STATUS.ARRIVED
     ].includes(booking.status)) {
-      return res.status(400).json({ error: 'Cannot cancel a booking in progress or completed' });
+      await t.rollback();
+      return res.status(400).json({
+        error: 'Cannot cancel a booking in progress or completed',
+      });
     }
 
-    await booking.update({
-      status: BOOKING_STATUS.CANCELLED,
-      cancellationReason: reason,
-      cancelledAt: new Date(),
+    if (booking.status === BOOKING_STATUS.CANCELLED) {
+      await t.rollback();
+      return res.status(409).json({ error: 'Booking is already cancelled' });
+    }
+
+    // ─── 5. Mark booking cancelled ───
+    await booking.update(
+      {
+        status: BOOKING_STATUS.CANCELLED,
+        cancellationReason: cleanReason,
+        cancelledAt: new Date(),
+      },
+      { transaction: t }
+    );
+
+    // ─── 6. Cancel the associated job if still active ───
+    const job = await Job.findOne({
+      where: { bookingId: booking.id },
+      transaction: t,
+      lock: t.LOCK.UPDATE,
     });
 
-    const job = await Job.findOne({ where: { bookingId: booking.id } });
     if (job && ![JOB_STATUS.COMPLETED, JOB_STATUS.CANCELLED].includes(job.status)) {
-      await job.update({ status: JOB_STATUS.CANCELLED });
+      await job.update(
+        {
+          status: JOB_STATUS.CANCELLED,
+          notes: `Booking cancelled (${req.user.role}): ${cleanReason}${
+            cleanDetails ? ` — ${cleanDetails}` : ''
+          }`,
+        },
+        { transaction: t }
+      );
     }
 
-    res.status(200).json({
-      success: true,
-      data: booking,
+    // ─── 7. Raise refund request ───
+    let refund = null;
+    let refundError = null;
+    const raisedBy = req.user.role === 'admin' ? 'admin' : 'customer';
+
+    // Lock payment row
+    const payment = await Payment.findOne({
+      where: { bookingId: booking.id, status: 'SUCCESS' },
+      transaction: t,
+      lock: t.LOCK.UPDATE,
     });
-  } catch (error) {
-    next(error);
+
+    if (!payment) {
+      // No payment → nothing to refund. Not an error; allow cancellation.
+      refundError = null;
+    } else {
+      // Guard against an existing active refund for this payment
+      const existingRefund = await Refund.findOne({
+        where: {
+          paymentId: payment.id,
+          requestStatus: ['requested', 'approved', 'submitted'],
+        },
+        transaction: t,
+      });
+
+      if (existingRefund) {
+        refundError = 'A refund request already exists for this payment';
+      } else {
+        const refundable =
+          Number(payment.amount || 0) -
+          Number(payment.refundedAmount || 0) -
+          Number(payment.reservedRefundAmount || 0);
+
+        // Determine amount
+        let amount =
+          refundAmount !== undefined && refundAmount !== null
+            ? Number(refundAmount)
+            : refundable;
+
+        // For customer cancellations, enforce a full refund of the refundable
+        // balance (no partial). Admins can pass a partial amount explicitly.
+        if (raisedBy === 'customer' && refundAmount !== undefined && refundAmount !== null) {
+          amount = refundable;
+        }
+
+        if (!Number.isFinite(amount) || amount <= 0) {
+          // No refundable balance — fine, just skip refund creation
+          refundError = null;
+        } else if (amount > refundable + 0.000001) {
+          refundError = `Refund amount exceeds refundable balance (₹${refundable.toFixed(2)})`;
+        } else {
+          // Reserve the refund amount
+          await payment.update(
+            {
+              reservedRefundAmount:
+                Number(payment.reservedRefundAmount || 0) + amount,
+            },
+            { transaction: t }
+          );
+
+          // Create the refund request
+          refund = await Refund.create(
+            {
+              paymentId: payment.id,
+              bookingId: booking.id,
+              userId: booking.userId,
+              razorpayPaymentId: payment.razorpayPaymentId,
+              amount,
+              reason: `Cancellation: ${cleanReason}${
+                cleanDetails ? ` — ${cleanDetails}` : ''
+              }`,
+              initiatedBy: raisedBy === 'admin' ? 'admin' : 'customer',
+              requestedBy: req.user.id,
+              requestStatus: raisedBy === 'admin' ? 'approved' : 'requested',
+              refundStatus: 'processing',
+              receipt: `rf_${crypto.randomUUID()}`,
+            },
+            { transaction: t }
+          );
+        }
+      }
+    }
+
+    // If refund creation encountered an error (over-refund, duplicate),
+    // abort the whole cancellation so the client can retry with correct data.
+    if (refundError) {
+      await t.rollback();
+      return res.status(400).json({
+        error: `Booking could not be cancelled: ${refundError}`,
+      });
+    }
+
+    await t.commit();
+
+    return res.status(200).json({
+      success: true,
+      message: refund
+        ? 'Booking cancelled and refund request raised.'
+        : 'Booking cancelled.',
+      data: {
+        booking: {
+          id: booking.id,
+          status: booking.status,
+          cancellationReason: booking.cancellationReason,
+          cancelledAt: booking.cancelledAt,
+        },
+        job: job
+          ? { id: job.id, status: job.status }
+          : null,
+        refund: refund
+          ? {
+              id: refund.id,
+              amount: Number(refund.amount),
+              requestStatus: refund.requestStatus,
+              refundStatus: refund.refundStatus,
+              receipt: refund.receipt,
+            }
+          : null,
+      },
+    });
+  } catch (err) {
+    try { await t.rollback(); } catch { /* already rolled back */ }
+    next(err);
   }
 };
 

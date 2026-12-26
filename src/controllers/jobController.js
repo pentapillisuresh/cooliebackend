@@ -1,4 +1,4 @@
-const { Job, Booking, Worker, User, Service, Category } = require('../models');
+const { Job, Booking, Worker, User, Service, Category, Payment, Refund } = require('../models');
 const { JOB_STATUS, BOOKING_STATUS } = require('../utils/constants');
 const { generateOTP, isOTPExpired, formatResponse } = require('../utils/helpers');
 const { Op } = require('sequelize');
@@ -6,6 +6,7 @@ const { createNotification } = require('./notificationController');
 const { messaging } = require('../config/firebase');
 const { reassignJob } = require('../utils/workerAssignment');
 const { completeJobWithRewards } = require('../services/rewardService');
+const crypto = require('crypto');
 
 /**
  * Helper: Get worker from authenticated user
@@ -908,7 +909,7 @@ exports.disputeJob = async (req, res, next) => {
 
   try {
     const { id } = req.params;
-    const { reason, raisedBy } = req.body;
+    const { reason, raisedBy,refundAmount } = req.body;
 
     // ─── 1. Validate reason ───
     if (!reason || !String(reason).trim()) {
@@ -990,6 +991,86 @@ exports.disputeJob = async (req, res, next) => {
       { transaction: t }
     );
 
+    // ─── 7. Raise refund request ───
+    let refund = null;
+    let refundError = null;
+
+    // Lock the payment row so we can safely reserve the refundable amount
+    const payment = await Payment.findOne({
+      where: { bookingId: job.bookingId, status: 'SUCCESS' },
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
+
+    if (!payment) {
+      refundError = 'Successful payment not found for this booking';
+    } else {
+      // Check there is no active refund already for this payment
+      const existingRefund = await Refund.findOne({
+        where: {
+          paymentId: payment.id,
+          requestStatus: ['requested', 'approved', 'submitted'],
+        },
+        transaction: t,
+      });
+
+      if (existingRefund) {
+        refundError = 'A refund request already exists for this payment';
+      } else {
+        // Compute refundable balance (same formula as requestRefund controller)
+        const refundable =
+          Number(payment.amount || 0) -
+          Number(payment.refundedAmount || 0) -
+          Number(payment.reservedRefundAmount || 0);
+
+        // Determine amount: use requested amount or full refundable
+        let amount = refundAmount !== undefined && refundAmount !== null
+          ? Number(refundAmount)
+          : refundable;
+
+        if (!Number.isFinite(amount) || amount <= 0) {
+          refundError = 'No refundable amount available';
+        } else if (amount > refundable + 0.000001) {
+          refundError = `Refund amount exceeds refundable balance (₹${refundable.toFixed(2)})`;
+        } else {
+          // Reserve the refund amount so concurrent requests can't over-refund
+          await payment.update(
+            {
+              reservedRefundAmount:
+                Number(payment.reservedRefundAmount || 0) + amount,
+            },
+            { transaction: t }
+          );
+
+          // Create the refund request
+          refund = await Refund.create(
+            {
+              paymentId: payment.id,
+              bookingId: job.bookingId,
+              userId: jobBooking.userId,
+              razorpayPaymentId: payment.razorpayPaymentId,
+              amount,
+              reason: `Dispute: ${cleanReason}`,
+              initiatedBy: raisedByResolved === 'worker' ? 'admin' : 'customer',
+              requestedBy: req.user.id,
+              requestStatus: 'requested',
+              refundStatus: 'processing',
+              receipt: `rf_${crypto.randomUUID()}`,
+            },
+            { transaction: t }
+          );
+        }
+      }
+    }
+
+    // If refund creation failed, rollback everything
+    if (refundError) {
+      await t.rollback();
+      return res.status(400).json({
+        error: `Dispute could not be processed: ${refundError}`,
+      });
+    }
+
     await t.commit();
 
     return res.json({
@@ -1000,6 +1081,13 @@ exports.disputeJob = async (req, res, next) => {
         bookingId: job.bookingId,
         status: job.status,
         bookingStatus: jobBooking.status,
+        refund: {
+          id: refund.id,
+          amount: Number(refund.amount),
+          requestStatus: refund.requestStatus,
+          refundStatus: refund.refundStatus,
+          receipt: refund.receipt,
+        },
       },
     });
   } catch (err) {

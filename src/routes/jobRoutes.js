@@ -34,5 +34,5 @@ router.post('/:id/dispute', auth, jobController.disputeJob);
 // ─── Admin only ──────────────────────────────────────────────────────
 router.get('/', isAdmin, jobController.getAllJobs);
 router.put('/:id/reassign', isAdmin, idParamValidator, jobController.reassignJob);
-
+ 
 module.exports = router;

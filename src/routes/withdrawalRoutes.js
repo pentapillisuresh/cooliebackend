@@ -11,5 +11,7 @@ router.get('/:id', withdrawController.getWithdrawal);
 
 // admin-only
 router.patch('/:id', isAdmin, withdrawController.updateWithdrawalStatus);
+// admin list — must come BEFORE `/:id` to avoid being swallowed
+router.get('/admin/all', isAdmin, withdrawController.getAllWithdrawals);
 
 module.exports = router;

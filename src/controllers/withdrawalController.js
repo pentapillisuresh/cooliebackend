@@ -1,7 +1,6 @@
 // controllers/withdrawalController.js
 const { Op, fn, col } = require('sequelize');
-const { Worker, WithdrawalRequest, sequelize } = require('../models');
-
+const { Worker, WithdrawalRequest, User, sequelize } = require('../models');
 // ═══════════════════════════════════════════════════════════════
 // Balance helper
 //
@@ -31,6 +30,73 @@ exports.getWorkerBalance  = async (workerId) => {
     };
 };
 
+// ═══════════════════════════════════════════════════════════════
+// GET /api/withdrawals/admin/all  (admin)
+//   Query: page, limit, status, from, to, search
+// ═══════════════════════════════════════════════════════════════
+exports.getAllWithdrawals = async (req, res, next) => {
+  try {
+    const page  = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, parseInt(req.query.limit, 10) || 10);
+    const offset = (page - 1) * limit;
+
+    const { status, from, to, search } = req.query;
+
+    const where = {};
+
+    if (status) where.status = status;
+
+    if (from || to) {
+      where.createdAt = {};
+      if (from) where.createdAt[Op.gte] = new Date(`${from}T00:00:00.000Z`);
+      if (to)   where.createdAt[Op.lte] = new Date(`${to}T23:59:59.999Z`);
+    }
+
+    // User name / mobile / email search
+    const userWhere = {};
+    if (search) {
+      userWhere[Op.or] = [
+        { name:   { [Op.like]: `%${search}%` } },
+        { mobile: { [Op.like]: `%${search}%` } },
+        { email:  { [Op.like]: `%${search}%` } },
+      ];
+    }
+
+    const { count, rows } = await WithdrawalRequest.findAndCountAll({
+      where,
+      include: [
+        {
+          model: User,
+          as: 'user',
+          attributes: ['id', 'name', 'mobile', 'email'],
+          ...(search ? { where: userWhere, required: true } : { required: false }),
+        },
+        {
+          model: Worker,
+          as: 'worker',
+          attributes: ['id', 'wallet'],
+        },
+      ],
+      order: [['createdAt', 'DESC']],
+      limit,
+      offset,
+      distinct: true,
+    });
+
+    return res.json({
+      success: true,
+      data: {
+        totalItems: count,
+        items: rows,
+        totalPages: Math.ceil(count / limit),
+        currentPage: page,
+        itemsPerPage: limit,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
 
 // ═══════════════════════════════════════════════════════════════
 // POST /api/withdrawals

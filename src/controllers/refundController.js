@@ -138,8 +138,8 @@ exports.requestRefund = async (req, res, next) => {
             reason: String(reason).trim(),
             initiatedBy: "CUSTOMER",
             requestedBy: userId,
-            requestStatus: "REQUESTED",
-            refundStatus: "NOT_INITIATED",
+            requestStatus: "requested",
+            refundStatus: "processing",
             receipt: `rf_${require("crypto").randomUUID()}`,
           },
           { transaction }

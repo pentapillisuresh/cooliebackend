@@ -14,7 +14,7 @@ const Refund = sequelize.define('Refund', {
     type: DataTypes.INTEGER,
     allowNull: false,
     references: {
-      model: 'Payments',
+      model: 'Payments', 
       key: 'id',
     },
   },

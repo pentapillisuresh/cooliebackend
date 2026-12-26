@@ -21,6 +21,7 @@ const USER_ROLES = {
     COMPLETED: 'completed',
     PAYMENT_PENDING: 'payment-pending',
     CANCELLED: 'cancelled',
+    DISPUTE: 'dispute',
     POSTPONED: 'postponed',
   };
   
@@ -34,6 +35,8 @@ const USER_ROLES = {
     IN_PROGRESS: 'in-progress', 
     COMPLETED: 'completed',
     CANCELLED: 'cancelled',
+    REJECTED: 'rejected',
+    DISPUTE: 'dispute',
   };
   
   // ─── Payment Status ─────────────────────────────────────────────────

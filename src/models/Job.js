@@ -36,6 +36,7 @@ const Job = sequelize.define('Job', {
       'completed',      // work done
       'cancelled',
       'rejected',
+      'dispute',
       'reassigning',
       'postponed'
     ),

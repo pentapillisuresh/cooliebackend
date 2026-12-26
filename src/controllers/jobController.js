@@ -1,5 +1,5 @@
 const { Job, Booking, Worker, User, Service, Category } = require('../models');
-const { JOB_STATUS, BOOKING_STATUS, OTP_CONFIG } = require('../utils/constants');
+const { JOB_STATUS, BOOKING_STATUS } = require('../utils/constants');
 const { generateOTP, isOTPExpired, formatResponse } = require('../utils/helpers');
 const { Op } = require('sequelize');
 const { createNotification } = require('./notificationController');
@@ -894,6 +894,116 @@ exports.rejectJob = async (req, res, next) => {
       message: 'Job cancelled.',
     });
   } catch (err) {
+    next(err);
+  }
+};
+
+// ═══════════════════════════════════════════════════════════════
+// POST /api/jobs/:id/dispute
+// Body: { reason, raisedBy? }
+//   raisedBy = 'worker' | 'customer'  (optional; auto-detected if omitted)
+// ═══════════════════════════════════════════════════════════════
+exports.disputeJob = async (req, res, next) => {
+  const t = await sequelize.transaction();
+
+  try {
+    const { id } = req.params;
+    const { reason, raisedBy } = req.body;
+
+    // ─── 1. Validate reason ───
+    if (!reason || !String(reason).trim()) {
+      await t.rollback();
+      return res.status(400).json({ error: 'Dispute reason is required' });
+    }
+    const cleanReason = String(reason).trim();
+
+    // ─── 2. Identify the actor (worker or customer) ───
+    let worker = null;
+    let raisedByResolved = raisedBy;
+
+    if (raisedBy === 'worker') {
+      worker = await Worker.findOne({ where: { userId: req.user.id } });
+      if (!worker) {
+        await t.rollback();
+        return res.status(403).json({ error: 'Worker profile not found' });
+      }
+    } else if (raisedBy === 'customer') {
+      raisedByResolved = 'customer';
+    } else {
+      // Auto-detect: worker profile exists → worker, else customer
+      worker = await Worker.findOne({ where: { userId: req.user.id } });
+      raisedByResolved = worker ? 'worker' : 'customer';
+    }
+
+    // ─── 3. Load job + its booking (row-locked) ───
+    const job = await Job.findByPk(id, {
+      include: [{ model: Booking, as: 'Booking' }], // alias must match your association
+      transaction: t,
+      lock: t.LOCK.UPDATE,
+    });
+
+    if (!job) {
+      await t.rollback();
+      return res.status(404).json({ error: 'Job not found' });
+    }
+
+    const jobBooking = job.Booking || job.booking || null;
+    if (!jobBooking) {
+      await t.rollback();
+      return res.status(404).json({ error: 'Booking not found for job' });
+    }
+
+    // ─── 4. Authorisation ───
+    if (raisedByResolved === 'worker') {
+      if (!worker || job.workerId !== worker.id) {
+        await t.rollback();
+        return res.status(403).json({ error: 'Not your job' });
+      }
+    } else {
+      if (String(jobBooking.userId) !== String(req.user.id)) {
+        await t.rollback();
+        return res.status(403).json({ error: 'Not your booking' });
+      }
+    }
+
+    // ─── 5. Prevent duplicate dispute on already-finalised jobs ───
+    if (job.status === JOB_STATUS.DISPUTE) {
+      await t.rollback();
+      return res.status(409).json({ error: 'Job is already disputed' });
+    }
+
+    // ─── 6. Mark the job as disputed ───
+    await job.update(
+      {
+        status: JOB_STATUS.DISPUTE,
+        notes: `Dispute raised by ${raisedByResolved} (${req.user.id}): ${cleanReason}`,
+      },
+      { transaction: t }
+    );
+
+    // ─── 7. Cancel the booking ───
+    await jobBooking.update(
+      {
+        status: BOOKING_STATUS.DISPUTE,
+        cancellationReason: cleanReason || 'Job disputed',
+      },
+      { transaction: t }
+    );
+
+    await t.commit();
+
+    return res.json({
+      success: true,
+      message: 'Job disputed and booking cancelled.',
+      data: {
+        jobId: job.id,
+        bookingId: job.bookingId,
+        status: job.status,
+        bookingStatus: jobBooking.status,
+      },
+    });
+  } catch (err) {
+    try { await t.rollback(); } catch { /* already rolled back */ }
     next(err);
   }
 };

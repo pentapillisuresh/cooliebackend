@@ -114,6 +114,7 @@ const Booking = sequelize.define('Booking', {
       'payment-pending',// completed but unpaid
       'cancelled',
       'rejected',
+      'dispute',
       'reassigning',
       'postponed'
     ),

@@ -42,7 +42,7 @@ exports.createReferral = async (req, res) => {
         await Referral.create({ referrerId, referredId, status: 'pending' });
         res.status(201).json({ success: true, message: 'Referral tracked' });
     } catch (err) {
-        res.status(500).json({ error: 'Failed to track referral' });
+        res.status(500).json({ error: err });
     }
 };
 

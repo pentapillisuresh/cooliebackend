@@ -84,8 +84,8 @@ const initSocket = (server) => {
   const sendOfflineNotification = async (userId, payload) => {
     const user = await User.findByPk(userId, { attributes: ['id', 'fcmToken'] });
     if (!user?.fcmToken) return;   // No device registered
-console.log("user::",user)
-console.log(" user Token::",user.fcmToken)
+    console.log("user::", user)
+    console.log(" user Token::", user.fcmToken)
     // Only send push if the user has NO active socket
     const sockets = userSockets.get(userId);
     if (sockets && sockets.size > 0) return;   // Already online, skip
@@ -414,32 +414,46 @@ console.log(" user Token::",user.fcmToken)
             break;
 
           // ═══ COMPLETED — delegate to reward service ══════════
-          case 'completed': {
+
+          case 'completed':
+            // 1. Validate job status
             if (job.status !== 'in-progress') {
               await t.rollback();
-              return socket.emit('error', { message: 'Work must be in progress to complete' });
+              return socket.emit('error', {
+                message: 'Work must be in progress to complete',
+              });
             }
+
+            // 2. Validate OTP
             if (!otp) {
               await t.rollback();
-              return socket.emit('error', { message: 'Work-completion OTP required' });
+              return socket.emit('error', {
+                message: 'Work-completion OTP required',
+              });
             }
+
             if (job.completionOtp !== otp) {
               await t.rollback();
-              return socket.emit('error', { message: 'Invalid work-completion OTP' });
+              return socket.emit('error', {
+                message: 'Invalid work-completion OTP',
+              });
             }
 
-            // Release the outer tx. The reward service opens its own
-            // transaction and holds locks on Job, Worker, User, Referral —
-            // running inside this tx would deadlock.
+            // 3. Release outer transaction
+            // Reward service manages its own transaction and locks.
             await t.rollback();
 
+            // 4. Complete job and process rewards
             rewardResult = await completeJobWithRewards(job.id);
 
+            // 5. Prevent duplicate completion
             if (rewardResult?.alreadyCompleted) {
-              return socket.emit('error', { message: 'Job already completed' });
+              return socket.emit('error', {
+                message: 'Job already completed',
+              });
             }
 
-            // Emit status change to the booking room
+            // 6. Notify booking room
             io.to(`booking-${bookingIdNum}`).emit('job-status-update', {
               bookingId: bookingIdNum,
               jobStatus: 'completed',
@@ -450,7 +464,7 @@ console.log(" user Token::",user.fcmToken)
               timestamp: new Date(),
             });
 
-            // Notify the worker of wallet credit
+            // 7. Notify worker wallet credit
             if (rewardResult?.workerEarning && worker) {
               io.to(`user-${worker.userId}`).emit('wallet-credited', {
                 amount: rewardResult.workerEarning,
@@ -460,21 +474,21 @@ console.log(" user Token::",user.fcmToken)
               });
             }
 
-            // Notify the referrer if a bonus was paid
+            // 8. Notify referrer
             if (rewardResult?.referralBonus) {
-              io.to(`user-${rewardResult.referralBonus.referrerId}`).emit('wallet-credited', {
-                amount: rewardResult.referralBonus.amount,
-                reason: 'referral',
-                message: `You earned ₹${rewardResult.referralBonus.amount} from a referral booking!`,
-              });
+              io.to(`user-${rewardResult.referralBonus.referrerId}`)
+                .emit('wallet-credited', {
+                  amount: rewardResult.referralBonus.amount,
+                  reason: 'referral',
+                  message: `You earned ₹${rewardResult.referralBonus.amount} from a referral booking!`,
+                });
+
               console.log(
                 `🎁 Referral bonus ₹${rewardResult.referralBonus.amount} credited to user ${rewardResult.referralBonus.referrerId}`,
               );
             }
 
-            return; // ← already emitted everything
-          }
-
+            break;
           case 'rejected':
             if (!['assigned', 'accepted'].includes(job.status)) {
               await t.rollback();

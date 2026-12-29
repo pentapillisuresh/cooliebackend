@@ -13,11 +13,12 @@ const { PAYMENT_CONFIG } = require('../utils/constants');
  * Both operations happen in the same transaction — either both succeed
  * or neither does.
  */
+
 const completeJobWithRewards = async (jobId) => {
     const t = await sequelize.transaction();
 
     try {
-        // ─── 1. Load job + booking + worker + customer ───
+        // 1. Load job + booking + worker
         const job = await Job.findByPk(jobId, {
             include: [
                 {
@@ -27,31 +28,58 @@ const completeJobWithRewards = async (jobId) => {
                 { model: Worker },
             ],
             transaction: t,
-            lock: t.LOCK.UPDATE, // ← prevents concurrent completion
+            lock: t.LOCK.UPDATE,
         });
 
-        if (!job) throw new Error(`Job ${jobId} not found`);
-        if (!job.Booking) throw new Error(`Job ${jobId} has no booking`);
+        if (!job) {
+            throw new Error(`Job ${jobId} not found`);
+        }
+
+        if (!job.Booking) {
+            throw new Error(`Job ${jobId} has no booking`);
+        }
+
         if (job.status === 'completed') {
             await t.rollback();
             return { alreadyCompleted: true };
         }
 
         const { Booking: booking, Worker: worker } = job;
-        if (!worker) throw new Error(`Job ${jobId} has no worker`);
 
-        // ─── 2. Calculate worker commission ───
+        if (!worker) {
+            throw new Error(`Job ${jobId} has no worker`);
+        }
+
+        // 2. Calculate worker commission
         const commissionBase = parseFloat(booking.servicePrice) || 0;
-        const workerEarning = +(commissionBase * PAYMENT_CONFIG.WORKER_COMMISSION_RATE).toFixed(2);
-        const platformFee = +(commissionBase * PAYMENT_CONFIG.PLATFORM_FEE_RATE).toFixed(2);
 
-        // ─── 3. Credit worker wallet ───
+        const workerEarning = +(
+            commissionBase * PAYMENT_CONFIG.WORKER_COMMISSION_RATE
+        ).toFixed(2);
+
+        const platformFee = +(
+            commissionBase * PAYMENT_CONFIG.PLATFORM_FEE_RATE
+        ).toFixed(2);
+
+        // 3. Credit worker wallet
         await Worker.increment(
             { wallet: workerEarning },
-            { where: { id: worker.id }, transaction: t },
+            {
+                where: { id: worker.id },
+                transaction: t,
+            },
         );
 
-        // ─── 4. Mark job completed with earnings ───
+        // 4. Increment worker completed jobs count
+        await Worker.increment(
+            { totalJobs: 1 },
+            {
+                where: { id: worker.id },
+                transaction: t,
+            },
+        );
+
+        // 5. Mark job completed
         await job.update(
             {
                 status: 'completed',
@@ -63,16 +91,18 @@ const completeJobWithRewards = async (jobId) => {
             { transaction: t },
         );
 
-        // ─── 5. Mark booking completed ───
-        await booking.update({ status: 'completed' }, { transaction: t });
+        // 6. Mark booking completed
+        await booking.update(
+            { status: 'completed' },
+            { transaction: t },
+        );
 
-        // ─── 6. Check for referral bonus ───
-        // Rule: payout ONLY if this is the customer's FIRST completed booking
+        // 7. Check customer's first completed booking
         const completedCount = await Booking.count({
             where: {
                 userId: booking.userId,
                 status: 'completed',
-                id: { [Op.ne]: booking.id }, // exclude the one we just completed
+                id: { [Op.ne]: booking.id },
             },
             transaction: t,
         });
@@ -80,8 +110,6 @@ const completeJobWithRewards = async (jobId) => {
         let referralBonus = null;
 
         if (completedCount === 0) {
-            // This is indeed the customer's first completed booking.
-            // Check for a pending referral.
             const referral = await Referral.findOne({
                 where: {
                     referredId: booking.userId,
@@ -92,33 +120,52 @@ const completeJobWithRewards = async (jobId) => {
             });
 
             if (referral) {
-                const bonusAmount = parseFloat(referral.rewardAmount) || PAYMENT_CONFIG.REFERRAL_BONUS_AMOUNT;
+                const bonusAmount =
+                    parseFloat(referral.rewardAmount) ||
+                    PAYMENT_CONFIG.REFERRAL_BONUS_AMOUNT;
 
                 // Credit referrer's wallet
                 await User.increment(
                     { wallet: bonusAmount },
-                    { where: { id: referral.referrerId }, transaction: t },
+                    {
+                        where: { id: referral.referrerId },
+                        transaction: t,
+                    },
                 );
 
                 // Mark referral completed
                 await referral.update(
-                    { status: 'completed', completedAt: new Date() },
+                    {
+                        status: 'completed',
+                        completedAt: new Date(),
+                    },
                     { transaction: t },
                 );
 
-                // Mark job so we don't accidentally pay again
-                await job.update({ referralBonusPaid: true }, { transaction: t });
+                // Mark referral bonus paid
+                await job.update(
+                    { referralBonusPaid: true },
+                    { transaction: t },
+                );
 
-                referralBonus = { referrerId: referral.referrerId, amount: bonusAmount };
+                referralBonus = {
+                    referrerId: referral.referrerId,
+                    amount: bonusAmount,
+                };
             }
         }
 
+        // 8. Commit transaction
         await t.commit();
 
         console.log(`✅ Job #${jobId} completed`);
         console.log(`   → Worker #${worker.id} earned ₹${workerEarning}`);
+        console.log(`   → Worker totalJobs incremented`);
+
         if (referralBonus) {
-            console.log(`   → Referrer #${referralBonus.referrerId} earned ₹${referralBonus.amount}`);
+            console.log(
+                `   → Referrer #${referralBonus.referrerId} earned ₹${referralBonus.amount}`,
+            );
         }
 
         return {
@@ -127,9 +174,17 @@ const completeJobWithRewards = async (jobId) => {
             platformFee,
             referralBonus,
         };
+
     } catch (err) {
-        await t.rollback();
-        console.error(`❌ completeJobWithRewards(${jobId}) failed:`, err);
+        if (!t.finished) {
+            await t.rollback();
+        }
+
+        console.error(
+            `❌ completeJobWithRewards(${jobId}) failed:`,
+            err,
+        );
+
         throw err;
     }
 };

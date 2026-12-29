@@ -398,6 +398,8 @@ exports.completeJob = async (req, res, next) => {
   try {
     const { id } = req.params;
     const { afterPhotos, notes, completionOtp } = req.body;
+
+    // 1. Find job
     const job = await Job.findByPk(id);
 
     if (!job) {
@@ -406,27 +408,27 @@ exports.completeJob = async (req, res, next) => {
       });
     }
 
-    // Job must be in progress
+    // 2. Validate job status
     if (job.status !== JOB_STATUS.IN_PROGRESS) {
       return res.status(400).json({
-        error: 'Job is not in progress',
+        error: 'Work must be in progress to complete',
       });
     }
 
-    // Validate OTP
+    // 3. Validate OTP
     if (!completionOtp) {
       return res.status(400).json({
-        error: 'Completion OTP is required',
+        error: 'Work-completion OTP required',
       });
     }
 
     if (job.completionOtp !== completionOtp) {
       return res.status(401).json({
-        error: 'Invalid completion OTP',
+        error: 'Invalid work-completion OTP',
       });
     }
 
-    // Find worker
+    // 4. Find worker
     const worker = await Worker.findByPk(job.workerId);
 
     if (!worker) {
@@ -435,47 +437,41 @@ exports.completeJob = async (req, res, next) => {
       });
     }
 
-    // Complete job
+    // 5. Save completion photos and notes
     await job.update({
       afterPhotos: afterPhotos || job.afterPhotos,
       notes: notes || job.notes,
     });
 
-
-    // Save completion photos and notes before reward processing
-    await job.update({
-      afterPhotos: afterPhotos || job.afterPhotos,
-      notes: notes || job.notes,
-    });
-
-    // Complete job and process worker rewards
+    // 6. Complete job and process rewards
     const rewardResult = await completeJobWithRewards(job.id);
 
-    // Prevent duplicate completion
+    // 7. Prevent duplicate completion
     if (rewardResult?.alreadyCompleted) {
       return res.status(400).json({
         error: 'Job already completed',
       });
     }
-    // Increment worker's completed jobs
-    await worker.increment('totalJobs');
 
-    // Reload updated job
+    // 8. Reload updated job
     await job.reload();
 
+    // 9. Return response
     return res.status(200).json({
       success: true,
       data: {
         job,
         rewards: {
           workerEarning: rewardResult?.workerEarning || 0,
+          platformFee: rewardResult?.platformFee || 0,
           referralBonus: rewardResult?.referralBonus || null,
         },
       },
       message: rewardResult?.workerEarning
         ? `Job completed successfully. Worker earned ₹${rewardResult.workerEarning}.`
-        : 'Job completed successfully',
+        : 'Job completed successfully.',
     });
+
   } catch (error) {
     next(error);
   }
@@ -909,7 +905,7 @@ exports.disputeJob = async (req, res, next) => {
 
   try {
     const { id } = req.params;
-    const { reason, raisedBy,refundAmount } = req.body;
+    const { reason, raisedBy, refundAmount } = req.body;
 
     // ─── 1. Validate reason ───
     if (!reason || !String(reason).trim()) {

@@ -48,7 +48,16 @@ const CartItem = sequelize.define('CartItem', {
   address: { type: DataTypes.TEXT, allowNull: true },
   latitude: { type: DataTypes.DECIMAL(10, 7), allowNull: true },
   longitude: { type: DataTypes.DECIMAL(10, 7), allowNull: true },
-
+  discountAmount: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: true,
+    defaultValue: 0.00,
+  },
+  referrerDiscountAmount: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: true,
+    defaultValue: 0.00,
+  },
   specialInstructions: { type: DataTypes.TEXT, allowNull: true },
 }, {
   timestamps: true,

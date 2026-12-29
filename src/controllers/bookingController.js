@@ -26,6 +26,7 @@ exports.createBooking = async (req, res, next) => {
       GST,
       convenianceCharges,
       discountAmount,
+      referrerDiscountAmount,
       totalAmount,
       groupId, // optional: for group bookings
     } = req.body;
@@ -71,6 +72,7 @@ exports.createBooking = async (req, res, next) => {
       GST,
       convenianceCharges,
       discountAmount,
+      referrerDiscountAmount,
       totalAmount: finalAmount,
       groupId: groupId || null,
       status: BOOKING_STATUS.PENDING,

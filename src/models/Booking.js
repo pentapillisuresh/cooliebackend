@@ -96,6 +96,11 @@ const Booking = sequelize.define('Booking', {
     allowNull: true,
     defaultValue: 0.00,
   },
+  referrerDiscountAmount: {
+    type: DataTypes.DECIMAL(10, 2),
+    allowNull: true,
+    defaultValue: 0.00,
+  },
   totalAmount: {
     type: DataTypes.DECIMAL(10, 2),
     allowNull: false,

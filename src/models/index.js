@@ -463,6 +463,17 @@ PaymentBooking.belongsTo(Booking, {
 // models/index.js
 Referral.belongsTo(User, { foreignKey: 'referredId', as: 'Referred' });
 Referral.belongsTo(User, { foreignKey: 'referrerId', as: 'Referrer' });
+// Get referrals created by a user
+User.hasMany(Referral, {
+  foreignKey: 'referrerId',
+  as: 'MyReferrals'
+});
+
+// Get the referral record associated with a user
+User.hasOne(Referral, {
+  foreignKey: 'referredId',
+  as: 'MyReferral'
+});
 
 ChatMessage.belongsTo(Booking, { foreignKey: 'bookingId', as: 'Booking' });
 ChatMessage.belongsTo(User,    { foreignKey: 'senderId',  as: 'Sender' });

@@ -427,8 +427,8 @@ const seedDatabase = async () => {
               { value: 'Carpet (each additional 50 sq ft)', price: 250 },
             ],
           },
-          { key: 'fabricType', label: 'Fabric Type', type: 'select',multiple: true, options: ['Cotton', 'Leather', 'Synthetic', 'Wool'] },
-          { key: 'serviceType', label: 'Service Type', type: 'select',multiple: true, options: ['Shampooing', 'Dry Cleaning', 'Steam Cleaning'] },
+          { key: 'fabricType', label: 'Fabric Type', type: 'select', multiple: true, options: ['Cotton', 'Leather', 'Synthetic', 'Wool'] },
+          { key: 'serviceType', label: 'Service Type', type: 'select', multiple: true, options: ['Shampooing', 'Dry Cleaning', 'Steam Cleaning'] },
         ],
         { type: 'from_option', field: 'itemType' },
       ),
@@ -476,7 +476,7 @@ const seedDatabase = async () => {
       // ═══════════════════════════════════════════════════════════
       // HOME REPAIRS & HANDYMAN
       // ═══════════════════════════════════════════════════════════
-      electrician: createDefaultMetadata(
+      'carpenter-first-visit': createDefaultMetadata(
         [
           {
             key: 'serviceType',
@@ -485,7 +485,6 @@ const seedDatabase = async () => {
             required: true,
             options: [
               { value: 'First visit / diagnosis', price: 199 },
-              { value: 'Each additional 30 minutes', price: 150 },
             ],
           },
           { key: 'issueDescription', label: 'Issue Description', type: 'textarea', required: true, placeholder: 'Describe the issue' },
@@ -493,7 +492,7 @@ const seedDatabase = async () => {
         { type: 'from_option', field: 'serviceType' },
       ),
 
-      plumber: createDefaultMetadata(
+      'plumber-first-visit': createDefaultMetadata(
         [
           {
             key: 'serviceType',
@@ -502,7 +501,6 @@ const seedDatabase = async () => {
             required: true,
             options: [
               { value: 'First visit / diagnosis', price: 199 },
-              { value: 'Each additional 30 minutes', price: 150 },
             ],
           },
           { key: 'issueDescription', label: 'Issue Description', type: 'textarea', required: true, placeholder: 'Describe the issue' },
@@ -510,7 +508,7 @@ const seedDatabase = async () => {
         { type: 'from_option', field: 'serviceType' },
       ),
 
-      carpenter: createDefaultMetadata(
+      'electrician-first-visit': createDefaultMetadata(
         [
           {
             key: 'serviceType',
@@ -519,7 +517,6 @@ const seedDatabase = async () => {
             required: true,
             options: [
               { value: 'First visit / diagnosis', price: 249 },
-              { value: 'Each additional 30 minutes', price: 175 },
             ],
           },
           { key: 'issueDescription', label: 'Work Description', type: 'textarea', required: true, placeholder: 'Describe the work needed' },
@@ -580,10 +577,10 @@ const seedDatabase = async () => {
           additionalPriceFields: ['coats', 'paintType'],
         },
       ),
-      
+
       waterproofing: createDefaultMetadata(
         [
-          { key: 'location', label: 'Location', type: 'select', required: true,multiple: true, options: ['Balcony', 'Terrace', 'Bathroom', 'Basement', 'Roof'] },
+          { key: 'location', label: 'Location', type: 'select', required: true, multiple: true, options: ['Balcony', 'Terrace', 'Bathroom', 'Basement', 'Roof'] },
           { key: 'area', label: 'Area (sq ft)', type: 'number', required: true },
           { key: 'issueType', label: 'Issue Type', type: 'select', options: ['Leakage', 'Dampness', 'Cracks', 'Seepage'] },
           { key: 'surfaceType', label: 'Surface Type', type: 'select', options: ['Concrete', 'Tiled', 'Metal', 'Wood'] },
@@ -691,72 +688,72 @@ const seedDatabase = async () => {
       // ═══════════════════════════════════════════════════════════
       // CONSTRUCTION & SITE MATERIALS
       // ═══════════════════════════════════════════════════════════
-// ─── CONSTRUCTION & SITE MATERIALS ───
+      // ─── CONSTRUCTION & SITE MATERIALS ───
 
-'material-shifting': createDefaultMetadata(
-  [
-    workerGenderField(),
-    { key: 'materialType', label: 'Material Type', type: 'select', required: true, options: ['Cement', 'Bricks', 'Sand', 'Steel', 'Wood', 'Tiles'] },
-    { key: 'billingBasis', label: 'Billing Basis', type: 'select', required: true, options: ['Hourly', 'Daily'] },
-    { key: 'workerHours', label: 'No. of Hours', type: 'number', placeholder: 'Required if billing hourly' },
-    { key: 'workerDays', label: 'No. of Days', type: 'number', placeholder: 'Required if billing daily' },
-    { key: 'sourceFloor', label: 'Source Floor', type: 'text' },
-    { key: 'destinationFloor', label: 'Destination Floor', type: 'text' },
-    { key: 'requiresLift', label: 'Requires Lift/Elevator', type: 'boolean' },
-  ],
-  {
-    type: 'conditional',
-    field: 'billingBasis',
-    cases: {
-      Hourly: { type: 'hourly_gender', rates: { male: 150, female: 125 }, hoursField: 'workerHours' },
-      Daily:  { type: 'daily_gender',  rates: { male: 1500, female: 1000 }, daysField: 'workerDays' },
-    },
-  },
-),
+      'material-shifting': createDefaultMetadata(
+        [
+          workerGenderField(),
+          { key: 'materialType', label: 'Material Type', type: 'select', required: true, options: ['Cement', 'Bricks', 'Sand', 'Steel', 'Wood', 'Tiles'] },
+          { key: 'billingBasis', label: 'Billing Basis', type: 'select', required: true, options: ['Hourly', 'Daily'] },
+          { key: 'workerHours', label: 'No. of Hours', type: 'number', placeholder: 'Required if billing hourly' },
+          { key: 'workerDays', label: 'No. of Days', type: 'number', placeholder: 'Required if billing daily' },
+          { key: 'sourceFloor', label: 'Source Floor', type: 'text' },
+          { key: 'destinationFloor', label: 'Destination Floor', type: 'text' },
+          { key: 'requiresLift', label: 'Requires Lift/Elevator', type: 'boolean' },
+        ],
+        {
+          type: 'conditional',
+          field: 'billingBasis',
+          cases: {
+            Hourly: { type: 'hourly_gender', rates: { male: 150, female: 125 }, hoursField: 'workerHours' },
+            Daily: { type: 'daily_gender', rates: { male: 1500, female: 1000 }, daysField: 'workerDays' },
+          },
+        },
+      ),
 
-'masonry-work': createDefaultMetadata(
-  [
-    workerGenderField(),
-    { key: 'workType', label: 'Work Type', type: 'select', required: true, options: ['Brickwork', 'Plastering', 'Tiling', 'Foundation', 'Retaining Wall'] },
-    { key: 'billingBasis', label: 'Billing Basis', type: 'select', required: true, options: ['Area (sq ft)', 'Hourly', 'Daily'] },
-    { key: 'area', label: 'Area (sq ft)', type: 'number', placeholder: 'Required if billing by area' },
-    { key: 'workerHours', label: 'No. of Hours', type: 'number', placeholder: 'Required if billing hourly' },
-    { key: 'workerDays', label: 'No. of Days', type: 'number', placeholder: 'Required if billing daily' },
-    { key: 'material', label: 'Material', type: 'select', options: ['Brick', 'Concrete Block', 'Stone', 'Tile', 'Marble'] },
-    { key: 'includesPlastering', label: 'Includes Plastering', type: 'boolean', price: 500 },
-  ],
-  {
-    type: 'conditional',
-    field: 'billingBasis',
-    cases: {
-      'Area (sq ft)': { type: 'per_sqft_gender', rates: { male: 35, female: 30 }, areaField: 'area' },
-      Hourly:         { type: 'hourly_gender',   rates: { male: 180, female: 150 }, hoursField: 'workerHours' },
-      Daily:          { type: 'daily_gender',    rates: { male: 1200, female: 1000 }, daysField: 'workerDays' },
-    },
-  },
-),
+      'masonry-work': createDefaultMetadata(
+        [
+          workerGenderField(),
+          { key: 'workType', label: 'Work Type', type: 'select', required: true, options: ['Brickwork', 'Plastering', 'Tiling', 'Foundation', 'Retaining Wall'] },
+          { key: 'billingBasis', label: 'Billing Basis', type: 'select', required: true, options: ['Area (sq ft)', 'Hourly', 'Daily'] },
+          { key: 'area', label: 'Area (sq ft)', type: 'number', placeholder: 'Required if billing by area' },
+          { key: 'workerHours', label: 'No. of Hours', type: 'number', placeholder: 'Required if billing hourly' },
+          { key: 'workerDays', label: 'No. of Days', type: 'number', placeholder: 'Required if billing daily' },
+          { key: 'material', label: 'Material', type: 'select', options: ['Brick', 'Concrete Block', 'Stone', 'Tile', 'Marble'] },
+          { key: 'includesPlastering', label: 'Includes Plastering', type: 'boolean', price: 500 },
+        ],
+        {
+          type: 'conditional',
+          field: 'billingBasis',
+          cases: {
+            'Area (sq ft)': { type: 'per_sqft_gender', rates: { male: 35, female: 30 }, areaField: 'area' },
+            Hourly: { type: 'hourly_gender', rates: { male: 180, female: 150 }, hoursField: 'workerHours' },
+            Daily: { type: 'daily_gender', rates: { male: 1200, female: 1000 }, daysField: 'workerDays' },
+          },
+        },
+      ),
 
-demolition: createDefaultMetadata(
-  [
-    workerGenderField(),
-    { key: 'structureType', label: 'Structure Type', type: 'select', required: true, options: ['Wall', 'Ceiling', 'Partition', 'Balcony', 'Floor', 'Foundation'] },
-    { key: 'billingBasis', label: 'Billing Basis', type: 'select', required: true, options: ['Area (sq ft)', 'Hourly', 'Daily'] },
-    { key: 'area', label: 'Area (sq ft)', type: 'number', placeholder: 'Required if billing by area' },
-    { key: 'workerHours', label: 'No. of Hours', type: 'number', placeholder: 'Required if billing hourly' },
-    { key: 'workerDays', label: 'No. of Days', type: 'number', placeholder: 'Required if billing daily' },
-    { key: 'includesDebrisRemoval', label: 'Include Debris Removal', type: 'boolean', price: 400 },
-    { key: 'includesSafetyMeasures', label: 'Include Safety Measures', type: 'boolean', price: 250 },
-  ],
-  {
-    type: 'conditional',
-    field: 'billingBasis',
-    cases: {
-      'Area (sq ft)': { type: 'per_sqft_gender', rates: { male: 25, female: 22 }, areaField: 'area' },
-      Hourly:         { type: 'hourly_gender',   rates: { male: 200, female: 170 }, hoursField: 'workerHours' },
-      Daily:          { type: 'daily_gender',    rates: { male: 1300, female: 1100 }, daysField: 'workerDays' },
-    },
-  },
-),
+      demolition: createDefaultMetadata(
+        [
+          workerGenderField(),
+          { key: 'structureType', label: 'Structure Type', type: 'select', required: true, options: ['Wall', 'Ceiling', 'Partition', 'Balcony', 'Floor', 'Foundation'] },
+          { key: 'billingBasis', label: 'Billing Basis', type: 'select', required: true, options: ['Area (sq ft)', 'Hourly', 'Daily'] },
+          { key: 'area', label: 'Area (sq ft)', type: 'number', placeholder: 'Required if billing by area' },
+          { key: 'workerHours', label: 'No. of Hours', type: 'number', placeholder: 'Required if billing hourly' },
+          { key: 'workerDays', label: 'No. of Days', type: 'number', placeholder: 'Required if billing daily' },
+          { key: 'includesDebrisRemoval', label: 'Include Debris Removal', type: 'boolean', price: 400 },
+          { key: 'includesSafetyMeasures', label: 'Include Safety Measures', type: 'boolean', price: 250 },
+        ],
+        {
+          type: 'conditional',
+          field: 'billingBasis',
+          cases: {
+            'Area (sq ft)': { type: 'per_sqft_gender', rates: { male: 25, female: 22 }, areaField: 'area' },
+            Hourly: { type: 'hourly_gender', rates: { male: 200, female: 170 }, hoursField: 'workerHours' },
+            Daily: { type: 'daily_gender', rates: { male: 1300, female: 1100 }, daysField: 'workerDays' },
+          },
+        },
+      ),
 
       // ═══════════════════════════════════════════════════════════
       // DOMESTIC MOVING & SHIFTING
@@ -1003,17 +1000,40 @@ demolition: createDefaultMetadata(
         ],
       },
       {
-        name: "Home Repairs & Handyman",
-        slug: "home-repairs-handyman",
+        name: "Carpenter",
+        slug: "carpenter",
         icon: "Hammer",
         description: "Electrician, plumber, carpenter",
-        image: "https://picsum.photos/seed/handyman/400/300",
+        image: "https://picsum.photos/seed/carpenter/200/150",
         sortOrder: 5,
         isActive: true,
         services: [
-          { name: "Electrician", slug: "electrician", basePrice: 199, duration: 30, metadata: serviceMetadata['electrician'], image: "https://picsum.photos/seed/electrician/200/150" },
-          { name: "Plumber", slug: "plumber", basePrice: 199, duration: 30, metadata: serviceMetadata['plumber'], image: "https://picsum.photos/seed/plumber/200/150" },
-          { name: "Carpenter", slug: "carpenter", basePrice: 249, duration: 30, metadata: serviceMetadata['carpenter'], image: "https://picsum.photos/seed/carpenter/200/150" },
+          { name: "Carpenter First visit", slug: "carpenter-first-visit", basePrice: 249, duration: 30, metadata: serviceMetadata['carpenter-first-visit'], image: "https://picsum.photos/seed/vist/200/150" },
+        ],
+      },
+      {
+        name: "Plumber",
+        slug: "plumber",
+        icon: "Hammer",
+        description: "Plumbing works",
+        image: "https://picsum.photos/seed/plumber/200/150",
+        sortOrder: 5,
+        isActive: true,
+        services: [
+          { name: "Plumber First visit", slug: "plumber-first-visit", basePrice: 199, duration: 30, metadata: serviceMetadata['plumber-first-visit'], image: "https://picsum.photos/seed/visit/200/150" },
+        ],
+      },
+      {
+        name: "Electrician",
+        slug: "electrician",
+        icon: "Hammer",
+        description: "Electrical works",
+        image: "https://picsum.photos/seed/electrician/200/150",
+        sortOrder: 5,
+        isActive: true,
+        services: [
+          { name: "Electrician-First visit", slug: "electrician-first-visit", basePrice: 199, duration: 30, metadata: serviceMetadata['electrician-first-visit'], image: "https://picsum.photos/seed/visit/200/150" },
+          { name: "Fan mount", slug: "fan-mount", basePrice: 199, duration: 30, metadata: serviceMetadata['fan-mount'], image: "https://picsum.photos/seed/electrician/200/150" },
         ],
       },
       {
